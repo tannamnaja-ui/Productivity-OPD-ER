@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ประวัติการใช้งาน - Productivity OPD/ER</title>
+  <link rel="stylesheet" href="style.css?v=16">
+</head>
+<body>
+  <div class="topbar">
+    <a class="brand" href="home.html">← ประวัติการใช้งาน (Log)</a>
+    <div class="user"><span>👤 <span id="userName"></span></span><button class="btn secondary sm" id="logoutBtn">ออกจากระบบ</button></div>
+  </div>
+
+  <div class="container">
+    <div class="panel toolbar">
+      <div class="field"><label for="from">วันที่</label><input type="date" id="from"></div>
+      <div class="field"><label for="to">ถึงวันที่</label><input type="date" id="to"></div>
+      <div class="field"><label for="q">ค้นหา (ชื่อผู้ใช้ / ห้องตรวจ / การกระทำ)</label><input id="q" placeholder="พิมพ์คำค้นหา"></div>
+      <button class="btn" id="loadBtn">ค้นหา</button>
+      <div class="spacer"></div>
+      <span class="saved-hint" id="count"></span>
+    </div>
+
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>วัน-เวลา</th><th>ผู้ใช้งาน</th><th>IP</th><th>การกระทำ</th><th>รายละเอียด</th><th>สิ่งที่แก้ไข (เดิม → ใหม่)</th></tr>
+          </thead>
+          <tbody id="tbody"><tr><td colspan="6" class="loading">กำลังโหลด...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="common.js?v=16"></script>
+  <script>
+    initTopbar();
+    const $ = (id) => document.getElementById(id);
+    const t = todayStr();
+    $('from').value = t;
+    $('to').value = t;
+
+    const dt = (iso) => new Date(iso).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'medium' });
+
+    async function load() {
+      $('tbody').innerHTML = '<tr><td colspan="6" class="loading">กำลังโหลด...</td></tr>';
+      try {
+        const qs = new URLSearchParams({ from: $('from').value, to: $('to').value, q: $('q').value });
+        const rows = await api('/api/logs?' + qs);
+        $('count').textContent = `พบ ${fmtInt(rows.length)} รายการ`;
+        if (!rows.length) {
+          $('tbody').innerHTML = '<tr><td colspan="6" class="loading">ไม่พบรายการ</td></tr>';
+          return;
+        }
+        $('tbody').innerHTML = rows.map((e) => `<tr>
+          <td>${dt(e.time)}</td>
+          <td class="name">${esc(e.name || '-')}${e.username ? `<br><small style="color:#64748b">${esc(e.username)}</small>` : ''}</td>
+          <td>${esc(e.ip)}</td>
+          <td>${esc(e.actionName)}</td>
+          <td class="wrap">${esc(e.detail)}</td>
+          <td class="wrap">${(e.changes || []).length ? `<ul class="chg">${e.changes.map((c) =>
+            `<li>${esc(c.item)} · ${esc(c.field)}: <span class="from">${esc(c.from)}</span> → <span class="to">${esc(c.to)}</span></li>`).join('')}</ul>` : '-'}</td>
+        </tr>`).join('');
+      } catch (e) {
+        $('tbody').innerHTML = `<tr><td colspan="6" class="loading" style="color:#b91c1c">${esc(e.message)}</td></tr>`;
+      }
+    }
+    $('loadBtn').onclick = load;
+    $('q').onkeydown = (e) => { if (e.key === 'Enter') load(); };
+    load();
+  </script>
+</body>
+</html>

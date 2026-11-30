@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>เข้าสู่ระบบ - Productivity OPD/ER</title>
+  <link rel="stylesheet" href="style.css?v=16">
+</head>
+<body>
+  <div class="auth-wrap">
+    <form class="auth-card" id="loginForm">
+      <div class="logo">P</div>
+      <h1>Productivity OPD / ER</h1>
+      <div class="sub">เข้าสู่ระบบด้วยบัญชีผู้ใช้ HOSxP</div>
+
+      <label for="username">Username</label>
+      <input id="username" autocomplete="username" required autofocus>
+
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+
+      <div class="actions">
+        <button class="btn block" type="submit" id="loginBtn">เข้าสู่ระบบ</button>
+      </div>
+      <div class="actions" style="margin-top:10px">
+        <a class="btn secondary block" href="settings.html">⚙ ตั้งค่าการเชื่อมต่อ</a>
+      </div>
+      <div class="msg" id="msg"></div>
+    </form>
+  </div>
+  <script src="common.js?v=16"></script>
+  <script>
+    const form = document.getElementById('loginForm');
+    const msg = document.getElementById('msg');
+    const btn = document.getElementById('loginBtn');
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      btn.disabled = true;
+      try {
+        await api('/api/login', {
+          method: 'POST',
+          noRedirect: true,
+          body: { username: username.value, password: password.value },
+        });
+        location.href = 'home.html';
+      } catch (err) {
+        showMsg(msg, err.message, false);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>

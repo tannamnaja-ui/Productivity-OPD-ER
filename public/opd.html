@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Productivity OPD</title>
+  <link rel="stylesheet" href="style.css?v=16">
+</head>
+<body>
+  <div class="topbar">
+    <a class="brand" href="home.html">← Productivity ผู้ป่วยนอก (OPD)</a>
+    <div class="user"><span>👤 <span id="userName"></span></span><button class="btn secondary sm" id="logoutBtn">ออกจากระบบ</button></div>
+  </div>
+
+  <div class="container">
+    <div class="panel toolbar">
+      <div class="field">
+        <label for="mode">ดูข้อมูลแบบ</label>
+        <select id="mode" autocomplete="off">
+          <option value="day">รายวัน</option>
+          <option value="month">รายเดือน</option>
+          <option value="year">รายปี (ปีงบประมาณ)</option>
+        </select>
+      </div>
+      <!-- รายวัน -->
+      <div class="field" data-mode="day"><label for="dayFrom">วันที่</label><input type="date" id="dayFrom"></div>
+      <div class="field" data-mode="day"><label for="dayTo">ถึงวันที่</label><input type="date" id="dayTo"></div>
+      <!-- รายเดือน -->
+      <div class="field" data-mode="month" hidden>
+        <label for="monthFromM">เดือน</label>
+        <div class="mpick"><select id="monthFromM"></select><select id="monthFromY" aria-label="ปี พ.ศ."></select></div>
+        <input type="hidden" id="monthFrom">
+      </div>
+      <div class="field" data-mode="month" hidden>
+        <label for="monthToM">ถึงเดือน</label>
+        <div class="mpick"><select id="monthToM"></select><select id="monthToY" aria-label="ปี พ.ศ."></select></div>
+        <input type="hidden" id="monthTo">
+      </div>
+      <!-- รายปี -->
+      <div class="field" data-mode="year" hidden><label for="yearFrom">ปีงบประมาณ</label><select id="yearFrom"></select></div>
+      <div class="field" data-mode="year" hidden><label for="yearTo">ถึงปีงบประมาณ</label><select id="yearTo"></select></div>
+      <button class="btn" id="loadBtn">แสดงข้อมูล</button>
+      <button class="btn" id="saveBtn">💾 บันทึกจำนวนเจ้าหน้าที่</button>
+      <span class="saved-hint" id="savedHint"></span>
+      <div class="spacer"></div>
+      <button class="btn danger" id="clearBtn">🗑 เคลียร์จำนวนเจ้าหน้าที่</button>
+      <button class="btn secondary" id="noProdBtn">🚫 ห้องที่ไม่คิด Productivity</button>
+      <button class="btn secondary" id="formulaBtn">ตั้งค่าสูตร</button>
+      <button class="btn secondary" id="excelBtn">📊 Export Excel</button>
+      <button class="btn secondary" id="printBtn">🖨 พิมพ์</button>
+    </div>
+
+    <div class="panel">
+      <h2 class="page-title" id="title">OPD</h2>
+      <div class="room-info" id="excludeInfo"></div>
+      <div class="room-info" id="noProdInfo"></div>
+      <div class="room-info" id="countInfo"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th rowspan="2">จุดบริการ</th>
+              <th rowspan="2">ยอดผู้ป่วย</th>
+              <th colspan="4" class="grp-staff">เจ้าหน้าที่</th>
+              <th rowspan="2" class="grp-prod">Productivity<br>รายแผนก</th>
+            </tr>
+            <tr>
+              <th class="grp-staff">RN</th><th class="grp-staff">PN/TN</th><th class="grp-staff">AID</th><th class="grp-staff">ทั่วไป</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"><tr><td colspan="7" class="loading">เลือกวันที่แล้วกด "แสดงข้อมูล"</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3 style="margin-top:0">สรุป Productivity OPD ทั้งหมด</h3>
+      <div class="summary" id="summary"></div>
+      <div class="formula-note" id="formulaNote"></div>
+      <div class="legend" style="margin-top:8px">
+        เกณฑ์:
+        <span class="prod low">&lt; 90 ต่ำกว่าเกณฑ์</span>
+        <span class="prod ok">90-110 เหมาะสม</span>
+        <span class="prod high">&gt; 110 สูงกว่าเกณฑ์</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- แบบฟอร์มสำหรับพิมพ์ (ตามรูปแบบเอกสาร OPD) -->
+  <div id="printArea" class="print-only"></div>
+
+  <!-- ห้องที่ไม่คิด Productivity -->
+  <div class="modal" id="noProdModal">
+    <div class="box room-box">
+      <h3>🚫 ห้องที่ไม่คิด Productivity</h3>
+      <div class="saved-hint">ห้องในรายการนี้จะถูกตัดออกจากตารางและการคำนวณ Productivity OPD ทั้งหมด (เลือกได้หลายห้อง)</div>
+      <label>ห้องที่ไม่คิด <span id="noProdCount"></span></label>
+      <div class="chips" id="noProdChips"></div>
+      <div class="actions" style="margin-top:12px">
+        <button class="btn secondary" type="button" id="noProdAdd">➕ เพิ่มห้องที่ไม่คิด</button>
+      </div>
+      <div id="noProdPicker" hidden>
+        <label for="noProdSearch">ค้นหาห้อง (รหัส / ชื่อห้อง)</label>
+        <input id="noProdSearch" placeholder="พิมพ์เพื่อค้นหา" autocomplete="off">
+        <div class="room-list" id="noProdList"></div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="noProdSave">บันทึกห้องที่ไม่คิด</button>
+        <button class="btn secondary" id="noProdCancel">ยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ยืนยันการเคลียร์จำนวนเจ้าหน้าที่ -->
+  <div class="modal" id="clearModal">
+    <div class="box confirm-box">
+      <div class="confirm-icon">⚠️</div>
+      <h3>ยืนยันการเคลียร์จำนวนเจ้าหน้าที่</h3>
+      <p id="clearText"></p>
+      <p class="confirm-warn">ข้อมูลจำนวนเจ้าหน้าที่ของทุกห้องตรวจในช่วงวันที่นี้จะถูกลบ และระบบจะบันทึก Log ไว้</p>
+      <div class="actions">
+        <button class="btn danger" id="clearYes">ใช่, เคลียร์</button>
+        <button class="btn secondary" id="clearNo">ยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="common.js?v=19"></script>
+  <script src="export.js?v=16"></script>
+  <script>
+    document.body.insertAdjacentHTML('beforeend', formulaModalHtml('opd'));
+    initTopbar();
+
+    const STAFF_KEYS = ['rn', 'pn', 'aid', 'gen'];
+    let state = null; // { from, to, key, departments, staff, formula, sel }  sel = ช่วงที่เลือก { mode, from, to }
+
+    const $ = (id) => document.getElementById(id);
+
+    // ---------- ตัวเลือกช่วงเวลา: รายวัน / รายเดือน / รายปี (ปีงบประมาณ) แบบเดียวกับ ER ----------
+    const today = todayStr();
+    $('dayFrom').value = $('dayTo').value = today;
+    // ตัวเลือกเดือน: ชื่อเดือนไทย + ปี พ.ศ. (เก็บค่าจริงเป็น YYYY-MM ในช่อง hidden)
+    const TH_MONTH_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+    const now = new Date();
+    ['monthFrom', 'monthTo'].forEach((id) => {
+      $(id + 'M').innerHTML = TH_MONTH_FULL.map((n, i) => `<option value="${String(i + 1).padStart(2, '0')}">${n}</option>`).join('');
+      let yh = '';
+      for (let y = now.getFullYear() + 1; y >= now.getFullYear() - 10; y--) yh += `<option value="${y}">${y + 543}</option>`;
+      $(id + 'Y').innerHTML = yh;
+      const sync = () => { $(id).value = `${$(id + 'Y').value}-${$(id + 'M').value}`; load(); };
+      $(id + 'M').onchange = sync;
+      $(id + 'Y').onchange = sync;
+    });
+    function setMonth(id, ym) {
+      $(id).value = ym;
+      $(id + 'Y').value = ym.slice(0, 4);
+      $(id + 'M').value = ym.slice(5, 7);
+    }
+    setMonth('monthFrom', today.slice(0, 7));
+    setMonth('monthTo', today.slice(0, 7));
+    const curFy = now.getMonth() >= 9 ? now.getFullYear() + 1 : now.getFullYear(); // ต.ค. ขึ้นปีงบใหม่
+    for (let y = curFy + 1; y >= curFy - 10; y--) {
+      const opt = `<option value="${y}">${y + 543}</option>`;
+      $('yearFrom').insertAdjacentHTML('beforeend', opt);
+      $('yearTo').insertAdjacentHTML('beforeend', opt);
+    }
+    $('yearFrom').value = $('yearTo').value = String(curFy);
+
+    const MODE_IDS = { day: ['dayFrom', 'dayTo'], month: ['monthFrom', 'monthTo'], year: ['yearFrom', 'yearTo'] };
+    const MODE_HEAD = { day: 'วันที่', month: 'เดือน', year: 'ปีงบประมาณ' };
+    const fyText = (y) => 'ปีงบประมาณ ' + (Number(y) + 543);
+
+    function current() {
+      const mode = $('mode').value;
+      const [fId, tId] = MODE_IDS[mode];
+      const from = $(fId).value;
+      let to = $(tId).value;
+      if (from && (!to || to < from)) {
+        to = from;
+        if (mode === 'month') setMonth(tId, from);
+        else $(tId).value = from;
+      }
+      return { mode, from, to };
+    }
+    // แปลงช่วงที่เลือกเป็นวันที่เริ่ม - สิ้นสุด
+    function toDates({ mode, from, to }) {
+      if (mode === 'month') {
+        const [y, m] = to.split('-').map(Number);
+        return [from + '-01', `${to}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`];
+      }
+      if (mode === 'year') return [`${Number(from) - 1}-10-01`, `${to}-09-30`]; // ปีงบ 2026 = ต.ค. 2025 - ก.ย. 2026
+      return [from, to];
+    }
+    function showModeFields() {
+      const mode = $('mode').value;
+      document.querySelectorAll('[data-mode]').forEach((el) => (el.hidden = el.dataset.mode !== mode));
+    }
+    // ข้อความช่วงที่เลือก เช่น 19 ต.ค. 2569 / ต.ค. 2569 ถึง มี.ค. 2570 / ปีงบประมาณ 2570
+    function rangeText(dateFn = thDate, sep = ' ถึง ') {
+      const { mode, from, to } = state.sel;
+      const one = { day: dateFn, month: thMonth, year: fyText }[mode];
+      return from === to ? one(from) : `${one(from)}${mode === 'day' ? sep : ' ถึง '}${one(to)}`;
+    }
+
+    // Productivity = (A × ค่ามาตรฐาน) × 100 / (B × ชม.)   B = RN + PN + AID
+    function calc(a, b, f) {
+      if (!b) return null;
+      return (a * f.opdStandard * 100) / (b * f.hoursPerShift);
+    }
+    const staffB = (s) => n0(s.rn) + n0(s.pn) + n0(s.aid);
+
+    let loadSeq = 0; // ใช้เฉพาะผลของการโหลดครั้งล่าสุด (กันผลช่วงเก่ามาทับ)
+    async function load() {
+      const sel = current();
+      if (!sel.from) return;
+      const [from, to] = toDates(sel);
+      const seq = ++loadSeq;
+      $('tbody').innerHTML = '<tr><td colspan="7" class="loading">กำลังโหลดข้อมูล...</td></tr>';
+      try {
+        const r = await api(`/api/opd?from=${from}&to=${to}`);
+        if (seq !== loadSeq) return;
+        state = { ...r, sel };
+        render();
+      } catch (e) {
+        if (seq !== loadSeq) return;
+        $('tbody').innerHTML = `<tr><td colspan="7" class="loading" style="color:#b91c1c">${esc(e.message)}</td></tr>`;
+      }
+    }
+
+    function render() {
+      $('title').textContent = `OPD ${state.sel.mode === 'day' ? 'วันที่ ' : ''}${rangeText()}`;
+      const ex = state.excludedRooms || [];
+      $('excludeInfo').innerHTML = ex.length
+        ? `ไม่รวมห้องฉุกเฉิน: ${ex.map((r) => `<span class="chip">${esc(`${r.name || '-'} (${r.depcode})`)}</span>`).join(' ')}`
+        : '';
+      $('countInfo').innerHTML = `<span class="saved-hint">นับทุกจุดที่บันทึกข้อมูลผู้ป่วย (ห้องละ 1 ครั้งต่อ visit)</span>` + (state.mainOnly
+        ? `<span class="room-warn">⚠ มี ${fmtInt(state.mainOnly)} visit ที่ไม่มีข้อมูลจุดที่บันทึกใน HOSxP จึงนับจากห้องที่ส่ง (1 ห้องต่อ visit)</span>` : '');
+      const np = state.noProdRooms || [];
+      $('noProdInfo').innerHTML = np.length
+        ? `ไม่คิด Productivity: ${np.map((r) => `<span class="chip">${esc(roomLabel(r))}</span>`).join(' ')}`
+        : '';
+      if (!state.departments.length) {
+        $('tbody').innerHTML = '<tr><td colspan="7" class="loading">ไม่พบข้อมูลผู้ป่วยในช่วงวันที่เลือก</td></tr>';
+      } else {
+        $('tbody').innerHTML = state.departments.map((d, i) => {
+          const s = state.staff[d.depcode] || {};
+          return `<tr data-i="${i}">
+            <td class="name">${esc(d.depname)}</td>
+            <td>${fmtInt(d.total)}</td>
+            ${STAFF_KEYS.map((k) => `<td><input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" data-k="${k}" value="${s[k] ?? ''}" placeholder="0"></td>`).join('')}
+            <td class="prod-cell"></td>
+          </tr>`;
+        }).join('') + '<tr class="total" id="totalRow"></tr>';
+        $('tbody').querySelectorAll('input').forEach((inp) => (inp.oninput = onInput));
+      }
+      recalc();
+    }
+
+    function onInput(e) {
+      const tr = e.target.closest('tr');
+      const d = state.departments[tr.dataset.i];
+      const s = (state.staff[d.depcode] = state.staff[d.depcode] || {});
+      s[e.target.dataset.k] = staffValue(e.target);
+      $('savedHint').textContent = 'ยังไม่ได้บันทึก';
+      recalc();
+    }
+
+    function recalc() {
+      const f = state.formula;
+      const tot = { total: 0, rn: 0, pn: 0, aid: 0, gen: 0 };
+      state.departments.forEach((d, i) => {
+        const s = state.staff[d.depcode] || {};
+        tot.total += d.total;
+        STAFF_KEYS.forEach((k) => (tot[k] += n0(s[k])));
+        const cell = document.querySelector(`tr[data-i="${i}"] .prod-cell`);
+        if (cell) cell.innerHTML = prodBadge(calc(d.total, staffB(s), f), true);
+      });
+      const B = staffB(tot);
+      const P = calc(tot.total, B, f);
+      const tr = $('totalRow');
+      if (tr) {
+        tr.innerHTML = `<td class="name">ผลรวมทั้งหมด</td><td>${fmtInt(tot.total)}</td>
+          ${STAFF_KEYS.map((k) => `<td>${fmtInt(tot[k])}</td>`).join('')}
+          <td>${prodBadge(P, true)}</td>`;
+      }
+      const need = tot.total * f.opdStandard;
+      const given = B * f.hoursPerShift;
+      $('summary').innerHTML = [
+        ['ยอดผู้ป่วยนอกรวมทุกจุดบริการ (A)', fmtInt(tot.total)],
+        ['ค่ามาตรฐาน OPD', f.opdStandard],
+        ['ชม. ความต้องการพยาบาล (A × ' + f.opdStandard + ')', fmt(need)],
+        ['จำนวนเจ้าหน้าที่ RN+PN+AID (B)', `${fmtInt(B)} <small style="font-size:13px;font-weight:400">(RN ${fmtInt(tot.rn)} / PN ${fmtInt(tot.pn)} / AID ${fmtInt(tot.aid)})</small>`],
+        ['ชม. การพยาบาลที่จัดให้ (B × ' + f.hoursPerShift + ')', fmt(given)],
+        ['Productivity (90-110)', prodBadge(P, true)],
+      ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+      $('formulaNote').textContent =
+        `สูตร: Productivity = (A × ${f.opdStandard}) × 100 / (B × ${f.hoursPerShift})  ` +
+        `โดย A = ยอดผู้ป่วยรวมทุกจุดบริการ, B = จำนวน RN + PN + AID` +
+        { day: state.from !== state.to ? ' (กรณีเลือกหลายวัน ให้กรอกจำนวนเจ้าหน้าที่รวมทุกวันในช่วงนั้น)' : '',
+          month: ' (รายเดือน: กรอกจำนวนเจ้าหน้าที่รวมทั้งช่วงเดือนที่เลือก)',
+          year: ' (รายปี: กรอกจำนวนเจ้าหน้าที่รวมทั้งช่วงปีงบประมาณที่เลือก)' }[state.sel.mode];
+    }
+
+    // วันที่แบบ 19/10/2569
+    const slashDate = (s) => { const [y, m, d] = s.split('-').map(Number); return `${d}/${m}/${y + 543}`; };
+    const pnum = (v) => (v == null || !isFinite(v) ? '-' : fmt(v));
+    // เกณฑ์: < 90 ต่ำกว่าเกณฑ์, 90-110 เหมาะสม, > 110 สูงกว่าเกณฑ์
+    const grade = (v) => (v == null || !isFinite(v) ? null : v < 90 ? ['low', 'ต่ำกว่าเกณฑ์'] : v > 110 ? ['high', 'สูงกว่าเกณฑ์'] : ['ok', 'เหมาะสม']);
+    const gradeTag = (v) => { const g = grade(v); return g ? `<span class="pg ${g[0]}">${g[1]}</span>` : ''; };
+    // คะแนน + เกณฑ์ (ใช้ในคอลัมน์ Productivity รายแผนก)
+    const pscore = (v) => { const g = grade(v); return g ? `<span class="pv ${g[0]}">${fmt(v)}</span> ${gradeTag(v)}` : '-'; };
+
+    // สร้างใบพิมพ์ใน #printArea (ใช้ร่วมกันทั้งปุ่มพิมพ์และ Export Excel)
+    function buildReport() {
+      if (!state) return false;
+      const f = state.formula;
+      const tot = { total: 0, rn: 0, pn: 0, aid: 0, gen: 0 };
+      const body = state.departments.map((d) => {
+        const s = state.staff[d.depcode] || {};
+        tot.total += d.total;
+        STAFF_KEYS.forEach((k) => (tot[k] += n0(s[k])));
+        return `<tr>
+          <td class="l">${esc(d.depname)}</td>
+          <td>${fmtInt(d.total)}</td>
+          ${STAFF_KEYS.map((k) => `<td>${n0(s[k])}</td>`).join('')}
+          <td>${pscore(calc(d.total, staffB(s), f))}</td>
+        </tr>`;
+      }).join('');
+      const B = staffB(tot);
+      const need = tot.total * f.opdStandard;
+      const given = B * f.hoursPerShift;
+      const P = calc(tot.total, B, f);
+      const blanks = '<td></td>'.repeat(5);
+      const sumRow = (label, value, cls = '') =>
+        `<tr class="${cls}"><td class="l b">${label}</td><td class="b">${value}</td>${blanks}</tr>`;
+      // หัวช่องบอก "ปีงบประมาณ" แล้ว จึงแสดงเฉพาะปี เช่น 2570 - 2571
+      const dateText = state.sel.mode === 'year' ? rangeText().replace(/ปีงบประมาณ /g, '').replace(' ถึง ', ' - ') : rangeText(slashDate, ' - ');
+
+      $('printArea').innerHTML = `
+        <table class="ptable" border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse;border:1px solid #000">
+          <colgroup><col style="width:29%"><col style="width:12%"><col><col><col><col><col style="width:21%"></colgroup>
+          <thead>
+            <tr>
+              <th class="big">${MODE_HEAD[state.sel.mode]}</th>
+              <th>${dateText}</th>
+              <th colspan="4" class="big">OPD</th>
+              <th rowspan="3" class="big">Productivity<br>รายแผนก</th>
+            </tr>
+            <tr>
+              <th rowspan="2">จุดบริการ</th>
+              <th rowspan="2">ยอดผู้ป่วย</th>
+              <th colspan="4" class="shade">เจ้าหน้าที่</th>
+            </tr>
+            <tr><th>RN</th><th>PN/TN</th><th>AID</th><th>ทั่วไป</th></tr>
+          </thead>
+          <tbody>
+            ${body}
+            <tr class="b">
+              <td class="l">ผลรวมทั้งหมด</td><td>${fmtInt(tot.total)}</td>
+              ${STAFF_KEYS.map((k) => `<td>${fmtInt(tot[k])}</td>`).join('')}
+              <td>${pscore(P)}</td>
+            </tr>
+            ${sumRow('ยอดผู้ป่วยนอก รวมทุกจุดบริการ', fmtInt(tot.total))}
+            ${sumRow('ค่ามาตรฐาน OPD', f.opdStandard)}
+            ${sumRow('ชม. ความต้องการพยาบาล', fmt(need))}
+            ${sumRow('จำนวนเจ้าหน้าที่ (RN+PN+AID)', fmtInt(B))}
+            <tr><td class="r">RN</td><td>${fmtInt(tot.rn)}</td>${blanks}</tr>
+            <tr><td class="r">PN/TN</td><td>${fmtInt(tot.pn)}</td>${blanks}</tr>
+            <tr><td class="r">AID</td><td>${fmtInt(tot.aid)}</td>${blanks}</tr>
+            ${sumRow('ชม. การพยาบาลที่จัดให้', fmt(given))}
+            <tr>
+              <td class="l b">Productivity (90-110)</td>
+              <td class="b">${grade(P) ? `<span class="pv ${grade(P)[0]}">${fmt(P)}</span>` : '-'}</td>
+              <td colspan="5" class="l b">${gradeTag(P)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="pnote">สูตร: Productivity = (A × ${f.opdStandard}) × 100 / (B × ${f.hoursPerShift})
+          &nbsp; A = ยอดผู้ป่วยรวมทุกจุดบริการ (นับทุกจุดที่บันทึก ห้องละ 1 ครั้งต่อ visit), B = จำนวน RN + PN + AID</div>
+        ${state.mainOnly ? `<div class="pnote">หมายเหตุ: ${fmtInt(state.mainOnly)} visit ไม่มีข้อมูลจุดที่บันทึก นับจากห้องที่ส่ง (1 ห้องต่อ visit)</div>` : ''}
+        <div class="pnote">เกณฑ์: <span class="pg low">&lt; 90 ต่ำกว่าเกณฑ์</span>
+          <span class="pg ok">90-110 เหมาะสม</span>
+          <span class="pg high">&gt; 110 สูงกว่าเกณฑ์</span></div>`;
+    }
+    $('printBtn').onclick = () => { if (buildReport() !== false) window.print(); };
+    // ชื่อไฟล์ใช้ปี พ.ศ. เช่น 2569-10-19
+    const beDate = (s) => String(Number(s.slice(0, 4)) + 543) + s.slice(4);
+    setupExcelButton($('excelBtn'), buildReport, 'OPD', () => {
+      const { mode, from, to } = state.sel;
+      const pre = { day: '', month: 'รายเดือน_', year: 'ปีงบ_' }[mode];
+      return `Productivity_OPD_${pre}${from === to ? beDate(from) : `${beDate(from)}_ถึง_${beDate(to)}`}.xlsx`;
+    });
+
+    $('saveBtn').onclick = async () => {
+      if (!state) return;
+      try {
+        await api('/api/opd/staff', { method: 'POST', body: { key: state.key, staff: state.staff, names: depNames() } });
+        $('savedHint').textContent = '✔ บันทึกแล้ว';
+      } catch (e) { alert(e.message); }
+    };
+
+    // ชื่อห้องตรวจ ใช้แสดงใน log
+    const depNames = () => Object.fromEntries([
+      ...(state.noProdRooms || []).map((r) => [r.depcode, r.name]),
+      ...state.departments.map((d) => [d.depcode, d.depname]),
+    ]);
+
+    // เคลียร์จำนวนเจ้าหน้าที่: ต้องกดยืนยันก่อน
+    $('clearBtn').onclick = () => {
+      if (!state) return;
+      $('clearText').textContent = `ต้องการเคลียร์จำนวนเจ้าหน้าที่ OPD ${state.sel.mode === 'day' ? 'วันที่ ' : ''}${rangeText()} ใช่หรือไม่?`;
+      $('clearModal').classList.add('show');
+      $('clearNo').focus(); // ปุ่มเริ่มต้นคือ "ยกเลิก" กันกด Enter พลาด
+    };
+    $('clearNo').onclick = () => $('clearModal').classList.remove('show');
+    $('clearModal').onclick = (e) => { if (e.target.id === 'clearModal') $('clearModal').classList.remove('show'); };
+    $('clearYes').onclick = async () => {
+      $('clearYes').disabled = true;
+      try {
+        await api('/api/opd/staff/clear', { method: 'POST', body: { key: state.key, names: depNames() } });
+        state.staff = {};
+        render();
+        $('savedHint').textContent = '✔ เคลียร์แล้ว';
+        $('clearModal').classList.remove('show');
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        $('clearYes').disabled = false;
+      }
+    };
+
+    // ---------- ห้องที่ไม่คิด Productivity ----------
+    const roomLabel = (r) => (r.depcode ? `${r.name || '-'} (${r.depcode})` : r.name || '(ไม่ระบุห้อง)');
+    let npAll = []; // ห้องทั้งหมดที่เลือกได้
+    let npSel = []; // ห้องที่เลือกไว้ [{depcode, name}]
+    const npHas = (code) => npSel.some((r) => r.depcode === code);
+    function npRender() {
+      $('noProdCount').textContent = npSel.length ? `(${npSel.length} ห้อง)` : '';
+      $('noProdChips').innerHTML = npSel.length
+        ? npSel.map((r) => `<span class="chip">${esc(roomLabel(r))} <button type="button" data-del="${esc(r.depcode)}" title="เอาออก">×</button></span>`).join('')
+        : '<span class="saved-hint">ยังไม่มีห้องที่ไม่คิด</span>';
+    }
+    function npRenderList() {
+      const kw = $('noProdSearch').value.trim().toLowerCase();
+      const list = npAll.filter((d) => !kw || d.depcode.toLowerCase().includes(kw) || d.name.toLowerCase().includes(kw));
+      $('noProdList').innerHTML = list.length
+        ? list.map((d) => `<label class="room-item"><input type="checkbox" value="${esc(d.depcode)}" ${npHas(d.depcode) ? 'checked' : ''}>
+            <span class="code">${esc(d.depcode)}</span> ${esc(d.name)}</label>`).join('')
+        : '<div class="loading">ไม่พบห้อง</div>';
+    }
+    $('noProdBtn').onclick = async () => {
+      $('noProdSearch').value = '';
+      $('noProdPicker').hidden = true;
+      npAll = [];
+      npSel = [];
+      $('noProdChips').innerHTML = '<span class="saved-hint">กำลังโหลด...</span>';
+      $('noProdCount').textContent = '';
+      $('noProdSave').disabled = $('noProdAdd').disabled = true; // เปิดใช้เมื่อโหลดสำเร็จ กันบันทึกทับด้วยรายการว่าง
+      $('noProdModal').classList.add('show');
+      try {
+        const [deps, rooms] = await Promise.all([api('/api/departments'), api('/api/opd/noprod')]);
+        // ห้องที่เปิดใช้งาน + ห้องที่แสดงในตารางตอนนี้ (รวมห้องที่ปิดใช้งานแล้วแต่ยังมีผู้ป่วย) + ห้องที่เลือกไว้แล้ว ไม่รวมห้องฉุกเฉิน
+        const er = new Set(((state && state.excludedRooms) || []).map((r) => r.depcode));
+        const onScreen = ((state && state.departments) || []).map((d) => ({ depcode: d.depcode, name: d.depname }));
+        const map = new Map();
+        [...deps.filter((d) => !er.has(d.depcode)), ...onScreen, ...rooms].forEach((d) => {
+          if (!map.has(d.depcode)) map.set(d.depcode, { depcode: d.depcode, name: d.name });
+        });
+        npAll = [...map.values()].sort((a, b) => a.depcode.localeCompare(b.depcode));
+        npSel = rooms;
+        npRender();
+        npRenderList();
+        $('noProdSave').disabled = $('noProdAdd').disabled = false;
+      } catch (e) {
+        $('noProdChips').innerHTML = `<span style="color:#b91c1c">${esc(e.message)}</span>`;
+      }
+    };
+    $('noProdAdd').onclick = () => {
+      $('noProdPicker').hidden = !$('noProdPicker').hidden;
+      if (!$('noProdPicker').hidden) $('noProdSearch').focus();
+    };
+    $('noProdSearch').oninput = npRenderList;
+    $('noProdList').onchange = (e) => {
+      const cb = e.target;
+      if (cb.type !== 'checkbox') return;
+      npSel = npSel.filter((r) => r.depcode !== cb.value);
+      const d = npAll.find((x) => x.depcode === cb.value);
+      if (cb.checked && d) npSel.push(d);
+      npRender();
+    };
+    $('noProdChips').onclick = (e) => {
+      const code = e.target.dataset.del;
+      if (code == null) return;
+      npSel = npSel.filter((r) => r.depcode !== code);
+      npRender();
+      npRenderList();
+    };
+    $('noProdCancel').onclick = () => $('noProdModal').classList.remove('show');
+    $('noProdSave').onclick = async () => {
+      $('noProdSave').disabled = true;
+      try {
+        await api('/api/opd/noprod', { method: 'POST', body: { rooms: npSel } });
+        $('noProdModal').classList.remove('show');
+        if (!state) return load();
+        // โหลดเฉพาะรายการห้องใหม่ คงจำนวนเจ้าหน้าที่ที่กรอกค้างไว้บนหน้าจอ
+        const fresh = await api(`/api/opd?from=${state.from}&to=${state.to}`);
+        fresh.staff = state.staff;
+        fresh.sel = state.sel;
+        state = fresh;
+        render();
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        $('noProdSave').disabled = false;
+      }
+    };
+
+    $('loadBtn').onclick = load;
+    $('mode').onchange = () => { showModeFields(); load(); };
+    ['dayFrom', 'dayTo', 'yearFrom', 'yearTo'].forEach((id) => ($(id).onchange = load));
+    // ให้ช่องที่แสดงตรงกับ "ดูข้อมูลแบบ" ตั้งแต่เปิดหน้า (กันเบราว์เซอร์จำค่าเดิมไว้ตอนรีเฟรช)
+    showModeFields();
+    window.addEventListener('pageshow', showModeFields);
+    setupFormulaModal((fm) => { if (state) { state.formula = fm; recalc(); } });
+    load();
+  </script>
+</body>
+</html>

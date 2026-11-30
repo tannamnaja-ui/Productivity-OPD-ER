@@ -1,0 +1,7 @@
+# ข้อมูลเฉพาะเครื่อง (มีรหัสผ่านฐานข้อมูล) ห้ามขึ้น GitHub
+data/
+node_modules/
+dist/
+*.log
+*.jpg
+*.png

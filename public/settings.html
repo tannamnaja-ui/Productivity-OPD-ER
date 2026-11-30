@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ตั้งค่าการเชื่อมต่อ - Productivity OPD/ER</title>
+  <link rel="stylesheet" href="style.css?v=16">
+</head>
+<body>
+  <div class="auth-wrap">
+    <form class="auth-card" id="form">
+      <h1>ตั้งค่าการเชื่อมต่อ</h1>
+      <div class="sub">ฐานข้อมูล HOSxP</div>
+
+      <label>ประเภทฐานข้อมูล</label>
+      <div class="radio-group">
+        <label><input type="radio" name="type" value="mysql" checked> MySQL</label>
+        <label><input type="radio" name="type" value="postgresql"> PostgreSQL</label>
+      </div>
+
+      <div class="row">
+        <div style="flex:2">
+          <label for="host">IP Server</label>
+          <input id="host" placeholder="192.168.1.10" required>
+        </div>
+        <div>
+          <label for="port">Port</label>
+          <input id="port" placeholder="3306">
+        </div>
+      </div>
+
+      <label for="database">Database</label>
+      <input id="database" placeholder="hos" required>
+
+      <label for="user">Username</label>
+      <input id="user" autocomplete="off">
+
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="new-password">
+
+      <div class="actions">
+        <button class="btn secondary" type="button" id="testBtn">ทดสอบการเชื่อมต่อ</button>
+        <button class="btn" type="submit" id="saveBtn">บันทึกข้อมูลเชื่อมต่อ</button>
+      </div>
+      <div class="actions" style="margin-top:10px">
+        <a class="btn secondary block" href="/">← กลับหน้า Login</a>
+      </div>
+      <div class="msg" id="msg"></div>
+    </form>
+  </div>
+  <script src="common.js?v=16"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const msg = $('msg');
+    const typeVal = () => document.querySelector('input[name=type]:checked').value;
+    const payload = () => ({
+      type: typeVal(), host: $('host').value, port: $('port').value,
+      database: $('database').value, user: $('user').value, password: $('password').value,
+    });
+
+    // เปลี่ยน port เริ่มต้นตามประเภทฐานข้อมูล
+    document.querySelectorAll('input[name=type]').forEach((r) => (r.onchange = () => {
+      const p = $('port');
+      if (!p.value || p.value === '3306' || p.value === '5432') p.value = typeVal() === 'postgresql' ? '5432' : '3306';
+    }));
+
+    api('/api/config', { noRedirect: true }).then((c) => {
+      document.querySelector(`input[name=type][value=${c.type}]`).checked = true;
+      $('host').value = c.host;
+      $('port').value = c.port || (c.type === 'postgresql' ? '5432' : '3306');
+      $('database').value = c.database;
+      $('user').value = c.user;
+      if (c.hasPassword) $('password').placeholder = '(ใช้รหัสผ่านเดิม ถ้าไม่ต้องการเปลี่ยน)';
+    });
+
+    $('testBtn').onclick = async () => {
+      $('testBtn').disabled = true;
+      showMsg(msg, 'กำลังทดสอบการเชื่อมต่อ...', true);
+      try {
+        const r = await api('/api/config/test', { method: 'POST', body: payload(), noRedirect: true });
+        showMsg(msg, r.message, true);
+      } catch (e) {
+        showMsg(msg, e.message, false);
+      } finally {
+        $('testBtn').disabled = false;
+      }
+    };
+
+    $('form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/config', { method: 'POST', body: payload(), noRedirect: true });
+        alert('บันทึกข้อมูลการเชื่อมต่อเรียบร้อย');
+        location.href = '/';
+      } catch (err) {
+        showMsg(msg, err.message, false);
+      }
+    };
+  </script>
+</body>
+</html>

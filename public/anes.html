@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Productivity วิสัญญี</title>
+  <link rel="stylesheet" href="style.css?v=18">
+  <style>
+    .topbar.anes { background: #5b21b6; }
+    /* แบบบันทึกภาระงาน (ตามแบบฟอร์มของงานวิสัญญี) */
+    .fhead { text-align: center; font-size: 20px; font-weight: 700; margin: 0 0 4px; }
+    .funit { font-weight: 700; }
+    .fhow { font-style: italic; font-size: 14px; color: #334155; margin: 2px 0 10px; }
+    .aform th, .aform td { border: 1px solid #64748b; }
+    .aform th.hb { background: #bdd7ee; }
+    .aform th.hy { background: #f2cf63; }
+    .aform td.asa { color: #1d4ed8; min-width: 48px; }
+    .aform td.yl { background: #fff2cc; }
+    .aform td.gr { background: #ededed; }
+    .aform td.yl input { background: #fffbeb; color: #1d4ed8; font-weight: 600; }
+    .aform td.day { font-weight: 600; }
+    #totalRow td { border-top: 2px solid #000; }
+    /* ใบพิมพ์ */
+    .ptable.fprint { border: 0 !important; }
+    .ptable.fprint tr.ttl th { border: 0 !important; padding: 2px 4px; }
+    .ptable.fprint th.l { text-align: left; }
+    .ptable.fprint th.how { font-style: italic; font-weight: 400; font-size: 11px; padding-bottom: 6px; }
+    .ptable.fprint th.hb { background: #bdd7ee; }
+    .ptable.fprint th.hy { background: #f2cf63; }
+    .ptable.fprint td.yl { background: #fff2cc; }
+    .ptable.fprint td.gr { background: #ededed; }
+    .ptable.fprint td.asa { color: #1d4ed8; }
+    /* แนวทางการคำนวณ */
+    .guide { font-size: 14px; line-height: 1.7; }
+    .guide h3 { margin: 0 0 8px; }
+    .guide h4 { margin: 12px 0 2px; }
+    .guide .frac { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; margin: 8px 0; flex-wrap: wrap; }
+    .guide .frac span span { display: block; padding: 0 16px; text-align: center; font-weight: 400; }
+    .guide .frac span span:first-child { border-bottom: 1px solid #000; }
+    .guide ul { margin: 0; padding-left: 22px; }
+  </style>
+</head>
+<body>
+  <div class="topbar anes">
+    <a class="brand" href="home.html">← Productivity วิสัญญี</a>
+    <div class="user"><span>👤 <span id="userName"></span></span><button class="btn secondary sm" id="logoutBtn">ออกจากระบบ</button></div>
+  </div>
+
+  <div class="container">
+    <div class="panel toolbar">
+      <div class="field">
+        <label for="mode">ดูข้อมูลแบบ</label>
+        <select id="mode" autocomplete="off">
+          <option value="day">รายวัน</option>
+          <option value="month">รายเดือน</option>
+          <option value="year">รายปี (ปีงบประมาณ)</option>
+        </select>
+      </div>
+      <!-- รายวัน -->
+      <div class="field" data-mode="day"><label for="dayFrom">วันที่</label><input type="date" id="dayFrom"></div>
+      <div class="field" data-mode="day"><label for="dayTo">ถึงวันที่</label><input type="date" id="dayTo"></div>
+      <!-- รายเดือน -->
+      <div class="field" data-mode="month" hidden>
+        <label for="monthFromM">เดือน</label>
+        <div class="mpick"><select id="monthFromM"></select><select id="monthFromY" aria-label="ปี พ.ศ."></select></div>
+        <input type="hidden" id="monthFrom">
+      </div>
+      <div class="field" data-mode="month" hidden>
+        <label for="monthToM">ถึงเดือน</label>
+        <div class="mpick"><select id="monthToM"></select><select id="monthToY" aria-label="ปี พ.ศ."></select></div>
+        <input type="hidden" id="monthTo">
+      </div>
+      <!-- รายปี -->
+      <div class="field" data-mode="year" hidden><label for="yearFrom">ปีงบประมาณ</label><select id="yearFrom"></select></div>
+      <div class="field" data-mode="year" hidden><label for="yearTo">ถึงปีงบประมาณ</label><select id="yearTo"></select></div>
+      <div class="field">
+        <label for="shift">เวร</label>
+        <select id="shift" autocomplete="off" style="min-width:110px">
+          <option value="1">เช้า</option>
+          <option value="2">บ่าย</option>
+          <option value="3">ดึก</option>
+        </select>
+      </div>
+      <button class="btn" id="loadBtn">แสดงข้อมูล</button>
+      <button class="btn" id="saveBtn">💾 บันทึกจำนวนเจ้าหน้าที่</button>
+      <span class="saved-hint" id="savedHint"></span>
+      <div class="spacer"></div>
+      <button class="btn danger" id="clearBtn">🗑 เคลียร์จำนวนเจ้าหน้าที่</button>
+      <button class="btn secondary" id="formulaBtn">ตั้งค่าสูตร</button>
+      <button class="btn secondary" id="excelBtn">📊 Export Excel</button>
+      <button class="btn secondary" id="printBtn">🖨 พิมพ์</button>
+    </div>
+
+    <div class="panel">
+      <h2 class="fhead" id="title">แบบบันทึกภาระงานและ Productivity A1 งานวิสัญญี</h2>
+      <div class="funit" id="unit"></div>
+      <div class="fhow" id="how"></div>
+      <div class="room-info" id="asaInfo"></div>
+      <div class="table-wrap">
+        <table class="aform">
+          <thead id="thead"></thead>
+          <tbody id="tbody"><tr><td colspan="10" class="loading">เลือกช่วงเวลาแล้วกด "แสดงข้อมูล"</td></tr></tbody>
+        </table>
+      </div>
+      <div class="formula-note" id="formulaNote"></div>
+      <div class="legend" style="margin-top:8px">
+        เวร: เช้า 08:00-15:59 · บ่าย 16:00-23:59 · ดึก 00:00-07:59 &nbsp;|&nbsp; เกณฑ์:
+        <span class="prod low">&lt; 90</span>
+        <span class="prod ok">90-110</span>
+        <span class="prod high">&gt; 110</span>
+      </div>
+    </div>
+
+    <div class="panel guide" id="guide"></div>
+  </div>
+
+  <!-- แบบฟอร์มสำหรับพิมพ์ -->
+  <div id="printArea" class="print-only"></div>
+
+  <!-- ยืนยันการเคลียร์จำนวนเจ้าหน้าที่ -->
+  <div class="modal" id="clearModal">
+    <div class="box confirm-box">
+      <div class="confirm-icon">⚠️</div>
+      <h3>ยืนยันการเคลียร์จำนวนเจ้าหน้าที่</h3>
+      <p id="clearText"></p>
+      <p class="confirm-warn">ข้อมูลจำนวนเจ้าหน้าที่ของเวรนี้ในช่วงวันที่นี้จะถูกลบ และระบบจะบันทึก Log ไว้</p>
+      <div class="actions">
+        <button class="btn danger" id="clearYes">ใช่, เคลียร์</button>
+        <button class="btn secondary" id="clearNo">ยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ตั้งค่าสูตร วิสัญญี -->
+  <div class="modal" id="formulaModal">
+    <div class="box">
+      <h3>ตั้งค่าสูตร Productivity วิสัญญี</h3>
+      <label for="fAHours">ชั่วโมงทำงานในเวร ต่อคน (ชม.) เช่น 7 หรือ 8</label>
+      <input id="fAHours" type="number" step="0.5">
+      <label>เวลามาตรฐานในการดูแล (ชม./คน)</label>
+      <div class="row">
+        <div><small>ASA 1</small><input id="fA1" type="number" step="0.01"></div>
+        <div><small>ASA 2</small><input id="fA2" type="number" step="0.01"></div>
+        <div><small>ASA 3</small><input id="fA3" type="number" step="0.01"></div>
+        <div><small>ASA 4</small><input id="fA4" type="number" step="0.01"></div>
+        <div><small>ASA 5</small><input id="fA5" type="number" step="0.01"></div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="fSave">บันทึกสูตร</button>
+        <button class="btn secondary" id="fCancel">ยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="common.js?v=19"></script>
+  <script src="export.js?v=18"></script>
+  <script>
+    initTopbar();
+
+    const $ = (id) => document.getElementById(id);
+    const ASA_NAME = [
+      'ผู้ป่วยสุขภาพแข็งแรง',
+      'มีโรคประจำตัว แต่ควบคุมได้',
+      'มีโรคประจำตัว ควบคุมไม่ได้ มีผลกระทบ organ',
+      'มีโรคประจำตัว uncontrolled, unstable condition, organ dysfunction หลาย organ เสี่ยงต่อเสียชีวิตขณะดมยาผ่าตัด',
+      'Unstable condition เสี่ยงที่สุด ผ่าก็ตายไม่ผ่าก็ตาย',
+    ];
+    const SHIFT_NAME = { 1: 'เช้า', 2: 'บ่าย', 3: 'ดึก' };
+    const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+    const UNIT = 'หน่วยงาน: งานวิสัญญี รพ.พระพุทธบาท';
+    const HOW = 'วิธีใช้: กรอกเฉพาะช่องสีเหลือง (จำนวนพยาบาล RN ของแต่ละเวร) จำนวนผู้ป่วยแต่ละ ASA ดึงจาก HOSxP ช่องสีเทาคำนวณอัตโนมัติ | พยาบาล = RN ที่ปฏิบัติงานจริง ไม่รวมหัวหน้าหอผู้ป่วยและ AID/คนงาน';
+    const sum = (arr) => arr.reduce((a, b) => a + b, 0);
+    let state = null;
+
+    // ---------- ตัวเลือกช่วงเวลา: รายวัน / รายเดือน / รายปี (ปีงบประมาณ) ----------
+    const today = todayStr();
+    $('dayFrom').value = $('dayTo').value = today;
+    // ตัวเลือกเดือน: ชื่อเดือนไทย + ปี พ.ศ. (เก็บค่าจริงเป็น YYYY-MM ในช่อง hidden)
+    const TH_MONTH_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+    const thisYear = new Date().getFullYear();
+    ['monthFrom', 'monthTo'].forEach((id) => {
+      $(id + 'M').innerHTML = TH_MONTH_FULL.map((n, i) => `<option value="${String(i + 1).padStart(2, '0')}">${n}</option>`).join('');
+      let yh = '';
+      for (let y = thisYear + 1; y >= thisYear - 10; y--) yh += `<option value="${y}">${y + 543}</option>`;
+      $(id + 'Y').innerHTML = yh;
+    });
+    function setMonth(id, ym) {
+      $(id).value = ym;
+      $(id + 'Y').value = ym.slice(0, 4);
+      $(id + 'M').value = ym.slice(5, 7);
+    }
+    ['monthFrom', 'monthTo'].forEach((id) => {
+      const sync = () => { $(id).value = `${$(id + 'Y').value}-${$(id + 'M').value}`; $(id).onchange(); };
+      $(id + 'M').onchange = sync;
+      $(id + 'Y').onchange = sync;
+    });
+    setMonth('monthFrom', today.slice(0, 7));
+    setMonth('monthTo', today.slice(0, 7));
+    const now = new Date();
+    const curFy = now.getMonth() >= 9 ? now.getFullYear() + 1 : now.getFullYear(); // ต.ค. ขึ้นปีงบใหม่
+    for (let y = curFy + 1; y >= curFy - 10; y--) {
+      const opt = `<option value="${y}">${y + 543}</option>`;
+      $('yearFrom').insertAdjacentHTML('beforeend', opt);
+      $('yearTo').insertAdjacentHTML('beforeend', opt);
+    }
+    $('yearFrom').value = $('yearTo').value = String(curFy);
+
+    const MODE_IDS = { day: ['dayFrom', 'dayTo'], month: ['monthFrom', 'monthTo'], year: ['yearFrom', 'yearTo'] };
+    const MODE_HEAD = { day: 'วันที่', month: 'เดือน', year: 'ปีงบประมาณ' };
+    const fyText = (y) => 'ปีงบประมาณ ' + (Number(y) + 543);
+
+    function current() {
+      const mode = $('mode').value;
+      const [fId, tId] = MODE_IDS[mode];
+      let from = $(fId).value;
+      let to = $(tId).value;
+      if (from && (!to || to < from)) {
+        to = from;
+        if (mode === 'month') setMonth(tId, from);
+        else $(tId).value = from;
+      }
+      return { mode, from, to };
+    }
+    function showModeFields() {
+      const mode = $('mode').value;
+      document.querySelectorAll('[data-mode]').forEach((el) => (el.hidden = el.dataset.mode !== mode));
+    }
+
+    // ป้ายชื่อของแต่ละแถว
+    function periodLabel(p, mode) {
+      if (mode === 'month') return thMonth(p.key);
+      if (mode === 'year') return fyText(p.key.slice(2));
+      return thDate(p.key);
+    }
+    // ข้อความช่วงที่เลือกทั้งหมด
+    function overallText(st = state) {
+      const one = (v) => (st.mode === 'month' ? thMonth(v) : st.mode === 'year' ? fyText(v) : thDate(v));
+      return st.from === st.to ? one(st.from) : `${one(st.from)} ถึง ${one(st.to)}`;
+    }
+
+    const staffB = (s) => n0(s.rn);
+    // Required staff hours = Σ(จำนวนผู้ป่วยแต่ละ ASA × เวลามาตรฐานในการดูแล)
+    const required = (types, f) => types.reduce((a, t, i) => a + t * f.anesWeights[i], 0);
+    // Actual staff hours = จำนวนบุคลากร × ชั่วโมงทำงานในเวร
+    const actual = (s, f) => staffB(s) * f.anesHours;
+    // Productivity = Required staff hours × 100 / Actual staff hours
+    const calc = (R, H) => (H ? (R * 100) / H : null);
+
+    let loadSeq = 0; // ใช้เฉพาะผลของการโหลดครั้งล่าสุด
+    let dirty = false; // มีจำนวนเจ้าหน้าที่ที่ยังไม่ได้บันทึก
+    async function load() {
+      const { mode, from, to } = current();
+      if (!from) return;
+      const seq = ++loadSeq;
+      $('tbody').innerHTML = '<tr><td colspan="10" class="loading">กำลังโหลดข้อมูล...</td></tr>';
+      try {
+        const r = await api(`/api/anes?mode=${mode}&from=${from}&to=${to}&shift=${$('shift').value}`);
+        if (seq !== loadSeq) return;
+        state = r;
+        dirty = false;
+        $('savedHint').textContent = '';
+        render();
+      } catch (e) {
+        if (seq !== loadSeq) return;
+        $('tbody').innerHTML = `<tr><td colspan="10" class="loading" style="color:#b91c1c">${esc(e.message)}</td></tr>`;
+      }
+    }
+
+    // ---------- หัวแบบฟอร์ม ----------
+    const beMonth = (ym) => { const [y, m] = ym.split('-').map(Number); return `${TH_MONTHS[m - 1]} พ.ศ. ${y + 543}`; };
+    // ช่วงที่เลือกอยู่ในเดือนเดียวกัน → คอลัมน์วันที่แสดงเฉพาะเลขวัน (ตามแบบฟอร์ม)
+    const sameMonth = () => state.mode === 'day' && state.from.slice(0, 7) === state.to.slice(0, 7);
+    function formPeriod() {
+      const { mode, from, to } = state;
+      if (mode === 'month') return from === to ? `เดือน ${beMonth(from)}` : `เดือน ${overallText()}`;
+      if (mode === 'year') return overallText();
+      const [y, m] = to.split('-').map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      if (sameMonth() && from.endsWith('-01') && Number(to.slice(8)) === lastDay) return `เดือน ${beMonth(from.slice(0, 7))}`;
+      return `วันที่ ${overallText()}`;
+    }
+    const formTitle = () => `แบบบันทึกภาระงานและ Productivity A1 งานวิสัญญี (เวร${SHIFT_NAME[state.shift]}) ${formPeriod()}`;
+    const rowLabel = (p) => (sameMonth() ? String(Number(p.key.slice(8))) : periodLabel(p, state.mode));
+
+    // หัวตาราง 3 ชั้น (ใช้ทั้งบนจอและใบพิมพ์)
+    const headRows = () => `
+        <tr>
+          <th rowspan="3" class="hb">${MODE_HEAD[state.mode]}</th>
+          <th colspan="9" class="hy">เวร${SHIFT_NAME[state.shift]}</th>
+        </tr>
+        <tr>
+          <th colspan="5" class="hb">ผู้ป่วยตาม ASA (ราย)</th>
+          <th class="hb">พยาบาล<br>(คน)</th>
+          <th rowspan="2" class="hb">ชม.การพยาบาล<br>ที่ต้องการ</th>
+          <th rowspan="2" class="hb">ชม.พยาบาล<br>ปฏิบัติงานจริง</th>
+          <th rowspan="2" class="hb">Productivity (%)</th>
+        </tr>
+        <tr>
+          ${ROMAN.map((r, i) => `<th class="hb" title="ASA ${i + 1} ${ASA_NAME[i]}">${r}</th>`).join('')}
+          <th class="hb">RN</th>
+        </tr>`;
+    const renderHead = () => ($('thead').innerHTML = headRows());
+    const orBlank = (n) => (n ? fmtInt(n) : ''); // ไม่มีผู้ป่วย = ช่องว่าง ตามแบบฟอร์ม
+
+    // แจ้งจำนวนผู้ป่วยที่คิดไม่ได้: ไม่ได้ลง ASA / ไม่มีเวลาจึงระบุเวรไม่ได้
+    const noAsaCount = () => sum(state.periods.map((p) => p.noAsa));
+    function showAsaInfo() {
+      const n = noAsaCount();
+      $('asaInfo').innerHTML =
+        (n ? `<span class="room-warn">⚠ เวรนี้มีผู้ป่วยอีก ${fmtInt(n)} ราย ที่ไม่ได้ระบุ ASA 1-5 ใน HOSxP จึงไม่รวมอยู่ในตารางและไม่ถูกนำมาคำนวณ</span>` : '') +
+        (state.noTime ? `<span class="room-warn">⚠ มีผู้ป่วย ${fmtInt(state.noTime)} ราย ที่ไม่มีเวลาใน HOSxP จึงระบุเวรไม่ได้</span>` : '');
+    }
+    // ยอดรวมทุกช่วง
+    function totals() {
+      const tot = { rn: 0, types: [0, 0, 0, 0, 0] };
+      state.periods.forEach((p) => {
+        tot.rn += n0(p.staff.rn);
+        p.types.forEach((t, j) => (tot.types[j] += t));
+      });
+      return tot;
+    }
+
+    // แนวทางการคำนวณ ตามเอกสาร
+    function renderGuide() {
+      const f = state.formula;
+      $('guide').innerHTML = `
+        <h3>แนวทางการคำนวณ Productivity วิสัญญี</h3>
+        <div class="frac">Productivity = <span><span>(Required staff hours)</span><span>(Actual staff hours)</span></span> × 100</div>
+        <b>เกณฑ์มาตรฐาน 90% - 110%</b>
+        <h4>1. ชั่วโมงภาระงานการดูแลผู้ป่วยแต่ละประเภท (ตัวตั้ง)</h4>
+        <ul>
+          <li>จำนวนผู้ป่วยทั้งหมดที่มารับบริการทางวิสัญญี คูณกับ เวลามาตรฐานในการดูแล (ชั่วโมง/คน)</li>
+          ${ASA_NAME.map((n, i) => `<li>ASA ${i + 1} ${n} × <b>${f.anesWeights[i]}</b> ชม.</li>`).join('')}
+          <li>สำหรับงานวิสัญญีจะครอบคลุม 3 ระยะสำคัญ ได้แก่ ระยะก่อนให้ยาระงับความรู้สึก ระหว่างให้ยาระงับความรู้สึก และระยะพักฟื้น</li>
+        </ul>
+        <h4>2. การคำนวณชั่วโมงปฏิบัติงานจริง (ตัวหาร)</h4>
+        <ul><li>จำนวนพยาบาล (RN) ที่ขึ้นปฏิบัติงานจริง คูณด้วย จำนวนชั่วโมงทำงานในเวรนั้นๆ (<b>${f.anesHours}</b> ชั่วโมง)</li></ul>`;
+    }
+
+    function render() {
+      $('title').textContent = formTitle();
+      $('unit').textContent = UNIT;
+      $('how').textContent = HOW;
+      showAsaInfo();
+      renderHead();
+      renderGuide();
+      $('tbody').innerHTML = state.periods.map((p, pi) => `
+          <tr data-p="${pi}">
+            <td class="day">${rowLabel(p)}</td>
+            ${p.types.map((t) => `<td class="asa">${orBlank(t)}</td>`).join('')}
+            <td class="yl"><input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" value="${p.staff.rn ?? ''}"></td>
+            <td class="gr" data-r="${pi}"></td>
+            <td class="gr" data-h="${pi}"></td>
+            <td class="gr" data-prod="${pi}"></td>
+          </tr>`).join('') + '<tr class="total" id="totalRow"></tr>';
+      $('tbody').querySelectorAll('input').forEach((inp) => (inp.oninput = onInput));
+      recalc();
+    }
+
+    function onInput(e) {
+      const p = state.periods[e.target.closest('tr').dataset.p];
+      p.staff.rn = staffValue(e.target);
+      dirty = true;
+      $('savedHint').textContent = 'ยังไม่ได้บันทึก';
+      recalc();
+    }
+
+    function recalc() {
+      const f = state.formula;
+      const at = (sel) => $('tbody').querySelector(sel);
+      state.periods.forEach((p, pi) => {
+        const R = required(p.types, f);
+        const H = actual(p.staff, f);
+        const empty = !R && !H; // ไม่มีทั้งผู้ป่วยและเจ้าหน้าที่ = เว้นว่าง
+        at(`[data-r="${pi}"]`).textContent = empty ? '' : fmt(R);
+        at(`[data-h="${pi}"]`).textContent = empty ? '' : fmt(H);
+        at(`[data-prod="${pi}"]`).innerHTML = empty ? '' : prodBadge(calc(R, H), true);
+      });
+      const tot = totals();
+      const R = required(tot.types, f);
+      const H = actual(tot, f);
+      $('totalRow').innerHTML = `<td>รวม</td>
+        ${tot.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}<td>${fmtInt(tot.rn)}</td>
+        <td>${fmt(R)}</td><td>${fmt(H)}</td><td>${prodBadge(calc(R, H), true)}</td>`;
+      $('formulaNote').textContent =
+        `สูตร: Productivity = ชม.การพยาบาลที่ต้องการ × 100 / ชม.พยาบาลปฏิบัติงานจริง  โดย ชม.ที่ต้องการ = Σ(จำนวนผู้ป่วย ASA I-V × ` +
+        `${f.anesWeights.join(' / ')}), ชม.ปฏิบัติงานจริง = RN × ${f.anesHours} ชม.` +
+        { day: ' (กรอกจำนวนพยาบาลของเวรนั้นในแต่ละวัน)',
+          month: ' (รายเดือน: กรอกจำนวนพยาบาลรวมทั้งเดือนของเวรนั้น)',
+          year: ' (รายปี: กรอกจำนวนพยาบาลรวมทั้งปีงบประมาณของเวรนั้น)' }[state.mode];
+    }
+
+    // ---------- พิมพ์ ----------
+    // เกณฑ์: < 90 ต่ำกว่าเกณฑ์, 90-110 เหมาะสม, > 110 สูงกว่าเกณฑ์
+    const grade = (v) => (v == null || !isFinite(v) ? null : v < 90 ? ['low', 'ต่ำกว่าเกณฑ์'] : v > 110 ? ['high', 'สูงกว่าเกณฑ์'] : ['ok', 'เหมาะสม']);
+    const gradeTag = (v) => { const g = grade(v); return g ? `<span class="pg ${g[0]}">${g[1]}</span>` : ''; };
+    const pscore = (v) => { const g = grade(v); return g ? `<span class="pv ${g[0]}">${fmt(v)}</span> ${gradeTag(v)}` : '-'; };
+
+    // สร้างใบพิมพ์ใน #printArea (ใช้ร่วมกันทั้งปุ่มพิมพ์และ Export Excel)
+    function buildReport() {
+      if (!state) return false;
+      const f = state.formula;
+      const body = state.periods.map((p) => {
+        const R = required(p.types, f);
+        const H = actual(p.staff, f);
+        const empty = !R && !H;
+        return `<tr>
+            <td class="b">${rowLabel(p)}</td>
+            ${p.types.map((t) => `<td class="asa">${orBlank(t)}</td>`).join('')}
+            <td class="yl">${orBlank(n0(p.staff.rn))}</td>
+            <td class="gr">${empty ? '' : fmt(R)}</td>
+            <td class="gr">${empty ? '' : fmt(H)}</td>
+            <td>${empty ? '' : pscore(calc(R, H))}</td>
+          </tr>`;
+      }).join('');
+      const tot = totals();
+      const R = required(tot.types, f);
+      const H = actual(tot, f);
+      const noAsa = noAsaCount();
+
+      $('printArea').innerHTML = `
+        <table class="ptable fprint" border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse">
+          <colgroup>
+            <col style="width:14%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:7%"><col style="width:7%">
+            <col style="width:9%"><col style="width:12%"><col style="width:12%"><col style="width:18%">
+          </colgroup>
+          <thead>
+            <tr class="ttl"><th colspan="10" class="big">${formTitle()}</th></tr>
+            <tr class="ttl"><th colspan="10" class="l">${UNIT}</th></tr>
+            <tr class="ttl"><th colspan="10" class="l how">${HOW}</th></tr>
+            ${headRows()}
+          </thead>
+          <tbody>
+            ${body}
+            <tr class="b pstart">
+              <td>รวม</td>
+              ${tot.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}<td>${fmtInt(tot.rn)}</td>
+              <td>${fmt(R)}</td>
+              <td>${fmt(H)}</td>
+              <td>${pscore(calc(R, H))}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="pnote">สูตร: Productivity = (ชม.การพยาบาลที่ต้องการ / ชม.พยาบาลปฏิบัติงานจริง) × 100
+          &nbsp; ชม.ที่ต้องการ = Σ(จำนวนผู้ป่วย ASA I-V × ${f.anesWeights.join(' / ')}),
+          ชม.ปฏิบัติงานจริง = RN × ${f.anesHours} ชม.</div>
+        ${noAsa ? `<div class="pnote">หมายเหตุ: มีผู้ป่วยอีก ${fmtInt(noAsa)} ราย ไม่ได้ระบุ ASA จึงไม่รวมในตารางและไม่ถูกนำมาคำนวณ</div>` : ''}
+        ${state.noTime ? `<div class="pnote">หมายเหตุ: มีผู้ป่วย ${fmtInt(state.noTime)} ราย ไม่มีเวลาใน HOSxP จึงระบุเวรไม่ได้</div>` : ''}
+        <div class="pnote">เกณฑ์: <span class="pg low">&lt; 90 ต่ำกว่าเกณฑ์</span>
+          <span class="pg ok">90-110 เหมาะสม</span>
+          <span class="pg high">&gt; 110 สูงกว่าเกณฑ์</span></div>`;
+    }
+
+    // Excel: ใช้ตัวสร้างไฟล์ร่วม (export.js) แล้วเติมสีตามแบบฟอร์มเฉพาะหน้านี้
+    const baseBuildWorkbook = window.buildWorkbook;
+    window.buildWorkbook = async (area, sheetName) => {
+      const wb = await baseBuildWorkbook(area, sheetName);
+      const ws = wb.worksheets[0];
+      const last = area.querySelector('table').rows.length;
+      const black = (style) => ({ style, color: { argb: 'FF000000' } });
+      for (let c = 1; c <= 10; c++) {
+        for (let r = 1; r <= 3; r++) ws.getCell(r, c).border = {}; // หัวเรื่องไม่มีเส้น
+        for (let r = 4; r <= 6; r++) ws.getCell(r, c).fill = xlFill(r === 4 && c > 1 ? 'FFF2CF63' : 'FFBDD7EE');
+        const top = ws.getCell(4, c);
+        top.border = { ...top.border, top: black('medium') };
+      }
+      ws.getCell(1, 1).font = { name: XL_FONT, size: 13, bold: true };
+      ws.getCell(3, 1).font = { name: XL_FONT, size: 9, italic: true };
+      ws.getRow(3).height = 28;
+      for (let r = 7; r < last; r++) {
+        for (let c = 2; c <= 6; c++) ws.getCell(r, c).font = { ...ws.getCell(r, c).font, color: { argb: 'FF1D4ED8' } };
+        ws.getCell(r, 7).fill = xlFill('FFFFF2CC');
+        ws.getCell(r, 8).fill = xlFill('FFEDEDED');
+        ws.getCell(r, 9).fill = xlFill('FFEDEDED');
+      }
+      return wb;
+    };
+    $('printBtn').onclick = () => { if (buildReport() !== false) window.print(); };
+    // ชื่อไฟล์ใช้ปี พ.ศ. เช่น 2569-10-19
+    const beDate = (s) => String(Number(s.slice(0, 4)) + 543) + s.slice(4);
+    setupExcelButton($('excelBtn'), buildReport, 'วิสัญญี', () => `Productivity_วิสัญญี_เวร${SHIFT_NAME[state.shift]}_${{ day: 'รายวัน', month: 'รายเดือน', year: 'ปีงบ' }[state.mode]}_${state.from === state.to ? beDate(state.from) : `${beDate(state.from)}_ถึง_${beDate(state.to)}`}.xlsx`);
+
+    // ---------- เคลียร์จำนวนเจ้าหน้าที่ (ต้องกดยืนยันก่อน) ----------
+    $('clearBtn').onclick = () => {
+      if (!state) return;
+      $('clearText').textContent = `ต้องการเคลียร์จำนวนเจ้าหน้าที่วิสัญญี เวร${SHIFT_NAME[state.shift]} ${state.mode === 'day' ? 'วันที่ ' : ''}${overallText()} ใช่หรือไม่?`;
+      $('clearModal').classList.add('show');
+      $('clearNo').focus(); // ปุ่มเริ่มต้นคือ "ยกเลิก" กันกด Enter พลาด
+    };
+    $('clearNo').onclick = () => $('clearModal').classList.remove('show');
+    $('clearModal').onclick = (e) => { if (e.target.id === 'clearModal') $('clearModal').classList.remove('show'); };
+    $('clearYes').onclick = async () => {
+      $('clearYes').disabled = true;
+      try {
+        await api('/api/anes/staff/clear', { method: 'POST', body: { shift: state.shift, keys: state.periods.map((p) => p.key) } });
+        state.periods.forEach((p) => (p.staff = {}));
+        dirty = false;
+        render();
+        $('savedHint').textContent = '✔ เคลียร์แล้ว';
+        $('clearModal').classList.remove('show');
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        $('clearYes').disabled = false;
+      }
+    };
+
+    $('saveBtn').onclick = async () => {
+      if (!state) return;
+      try {
+        await api('/api/anes/staff', { method: 'POST', body: { shift: state.shift, items: state.periods.map((p) => ({ key: p.key, staff: p.staff })) } });
+        dirty = false;
+        $('savedHint').textContent = '✔ บันทึกแล้ว';
+      } catch (e) { alert(e.message); }
+    };
+
+    $('loadBtn').onclick = load;
+    $('mode').onchange = () => { showModeFields(); load(); };
+    // เปลี่ยนเวร: ถ้ายังไม่ได้บันทึกให้ถามก่อน (จำนวนเจ้าหน้าที่เก็บแยกแต่ละเวร)
+    $('shift').onchange = () => {
+      if (state && dirty && !confirm('จำนวนเจ้าหน้าที่ของเวรนี้ยังไม่ได้บันทึก ต้องการเปลี่ยนเวรโดยไม่บันทึกหรือไม่?')) {
+        $('shift').value = state.shift;
+        return;
+      }
+      load();
+    };
+    // ให้ช่องที่แสดงตรงกับ "ดูข้อมูลแบบ" ตั้งแต่เปิดหน้า (กันเบราว์เซอร์จำค่าเดิมไว้ตอนรีเฟรช)
+    showModeFields();
+    window.addEventListener('pageshow', showModeFields);
+    Object.values(MODE_IDS).flat().forEach((id) => ($(id).onchange = load));
+    // ---------- ตั้งค่าสูตร (เฉพาะวิสัญญี ไม่เกี่ยวกับ OPD / ER) ----------
+    $('formulaBtn').onclick = async () => {
+      try {
+        const fm = await api('/api/anes/formula');
+        fm.anesWeights.forEach((w, i) => ($('fA' + (i + 1)).value = w));
+        $('fAHours').value = fm.anesHours;
+        $('formulaModal').classList.add('show');
+      } catch (e) { alert(e.message); }
+    };
+    $('fCancel').onclick = () => $('formulaModal').classList.remove('show');
+    $('fSave').onclick = async () => {
+      try {
+        const fm = await api('/api/anes/formula', { method: 'POST', body: { anesWeights: [1, 2, 3, 4, 5].map((i) => $('fA' + i).value), anesHours: $('fAHours').value } });
+        $('formulaModal').classList.remove('show');
+        if (state) { state.formula = fm; renderGuide(); recalc(); }
+      } catch (e) { alert(e.message); }
+    };
+    load();
+  </script>
+</body>
+</html>

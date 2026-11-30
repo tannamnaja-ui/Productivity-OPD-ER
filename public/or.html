@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Productivity ผ่าตัด</title>
+  <link rel="stylesheet" href="style.css?v=18">
+  <style>
+    .topbar.or { background: #b45309; }
+    /* แถวรวมย่อยของแต่ละช่วงไม่ใช้เส้นหนา */
+    tr.pstart ~ tr.total.sub td { border-top: 1px solid var(--line); }
+    /* แนวทางการคำนวณ */
+    .guide { font-size: 14px; line-height: 1.7; }
+    .guide h3 { margin: 0 0 8px; }
+    .guide h4 { margin: 12px 0 2px; }
+    .guide .frac { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; margin: 8px 0; flex-wrap: wrap; }
+    .guide .frac span span { display: block; padding: 0 16px; text-align: center; font-weight: 400; }
+    .guide .frac span span:first-child { border-bottom: 1px solid #000; }
+    .guide ul { margin: 0; padding-left: 22px; }
+    /* รายชื่อที่ไม่มีเวลาเข้า/ออกห้อง */
+    #notimeModal .box { max-width: 1250px; }
+    #notimeModal table { font-size: 13px; }
+    #notimeModal td, #notimeModal th { padding: 4px 6px; vertical-align: middle; }
+    #notimeModal td.l { text-align: left; }
+    #notimeModal .tin { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+    #notimeModal .tin input { width: auto; padding: 3px 4px; font-size: 13px; margin: 0; }
+    #notimeModal .has { font-weight: 600; color: #166534; }
+    #notimeModal .bad { color: #b91c1c; font-size: 12px; }
+    #notimeModal .ref { color: #64748b; font-size: 12px; white-space: nowrap; }
+    #notimeModal tr.done td { background: #f0fdf4; }
+  </style>
+</head>
+<body>
+  <div class="topbar or">
+    <a class="brand" href="home.html">← Productivity ผ่าตัด</a>
+    <div class="user"><span>👤 <span id="userName"></span></span><button class="btn secondary sm" id="logoutBtn">ออกจากระบบ</button></div>
+  </div>
+
+  <div class="container">
+    <div class="panel toolbar">
+      <div class="field">
+        <label for="mode">ดูข้อมูลแบบ</label>
+        <select id="mode" autocomplete="off">
+          <option value="day">รายวัน</option>
+          <option value="month">รายเดือน</option>
+          <option value="year">รายปี (ปีงบประมาณ)</option>
+        </select>
+      </div>
+      <!-- รายวัน -->
+      <div class="field" data-mode="day"><label for="dayFrom">วันที่</label><input type="date" id="dayFrom"></div>
+      <div class="field" data-mode="day"><label for="dayTo">ถึงวันที่</label><input type="date" id="dayTo"></div>
+      <!-- รายเดือน -->
+      <div class="field" data-mode="month" hidden>
+        <label for="monthFromM">เดือน</label>
+        <div class="mpick"><select id="monthFromM"></select><select id="monthFromY" aria-label="ปี พ.ศ."></select></div>
+        <input type="hidden" id="monthFrom">
+      </div>
+      <div class="field" data-mode="month" hidden>
+        <label for="monthToM">ถึงเดือน</label>
+        <div class="mpick"><select id="monthToM"></select><select id="monthToY" aria-label="ปี พ.ศ."></select></div>
+        <input type="hidden" id="monthTo">
+      </div>
+      <!-- รายปี -->
+      <div class="field" data-mode="year" hidden><label for="yearFrom">ปีงบประมาณ</label><select id="yearFrom"></select></div>
+      <div class="field" data-mode="year" hidden><label for="yearTo">ถึงปีงบประมาณ</label><select id="yearTo"></select></div>
+      <button class="btn" id="loadBtn">แสดงข้อมูล</button>
+      <button class="btn" id="saveBtn">💾 บันทึกจำนวนเจ้าหน้าที่</button>
+      <span class="saved-hint" id="savedHint"></span>
+      <div class="spacer"></div>
+      <button class="btn danger" id="clearBtn">🗑 เคลียร์จำนวนเจ้าหน้าที่</button>
+      <button class="btn secondary" id="notimeBtn">⏱ รายชื่อที่ไม่มีเวลาเข้า/ออกห้อง</button>
+      <button class="btn secondary" id="formulaBtn">ตั้งค่าสูตร</button>
+      <button class="btn secondary" id="excelBtn">📊 Export Excel</button>
+      <button class="btn secondary" id="printBtn">🖨 พิมพ์</button>
+    </div>
+
+    <div class="panel">
+      <h2 class="page-title" id="title">ผ่าตัด</h2>
+      <div class="room-info" id="info"></div>
+      <div class="table-wrap">
+        <table>
+          <thead id="thead"></thead>
+          <tbody id="tbody"><tr><td colspan="7" class="loading">เลือกช่วงเวลาแล้วกด "แสดงข้อมูล"</td></tr></tbody>
+        </table>
+      </div>
+      <div class="formula-note" id="formulaNote"></div>
+      <div class="legend" style="margin-top:8px">
+        เกณฑ์:
+        <span class="prod low">&lt; 90</span>
+        <span class="prod ok">90-110</span>
+        <span class="prod high">&gt; 110</span>
+      </div>
+    </div>
+
+    <div class="panel guide" id="guide"></div>
+  </div>
+
+  <!-- แบบฟอร์มสำหรับพิมพ์ -->
+  <div id="printArea" class="print-only"></div>
+
+  <!-- ยืนยันการเคลียร์จำนวนเจ้าหน้าที่ -->
+  <div class="modal" id="clearModal">
+    <div class="box confirm-box">
+      <div class="confirm-icon">⚠️</div>
+      <h3>ยืนยันการเคลียร์จำนวนเจ้าหน้าที่</h3>
+      <p id="clearText"></p>
+      <p class="confirm-warn">ข้อมูลจำนวนเจ้าหน้าที่ทั้งหมดในช่วงวันที่นี้จะถูกลบ และระบบจะบันทึก Log ไว้</p>
+      <div class="actions">
+        <button class="btn danger" id="clearYes">ใช่, เคลียร์</button>
+        <button class="btn secondary" id="clearNo">ยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- รายชื่อที่ไม่มีเวลาเข้า/ออกห้องผ่าตัด: กรอกแล้วบันทึกลง HOSxP (เฉพาะช่องที่ยังว่าง) -->
+  <div class="modal" id="notimeModal">
+    <div class="box">
+      <h3>รายชื่อผู้ป่วยที่ไม่มีเวลาเข้า/ออกห้องผ่าตัด <span id="notimeRange" style="font-weight:400;font-size:15px"></span></h3>
+      <div class="saved-hint" style="margin-bottom:8px">กรอกวันที่/เวลาที่ยังว่าง แล้วกด "บันทึก" ระบบจะบันทึกลงฐานข้อมูล HOSxP ทันที (บันทึกได้เฉพาะช่องที่ยังว่าง ไม่ทับค่าเดิม และบันทึก Log ทุกครั้ง)<br>
+        เวลาเริ่ม-สิ้นสุดผ่าตัด แสดงไว้เพื่ออ้างอิงเท่านั้น</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>วันที่</th><th>HN</th><th>ชื่อ-สกุล</th><th>ห้อง / หัตถการ</th><th>เริ่ม-สิ้นสุดผ่าตัด<br><small>(อ้างอิง)</small></th><th>เข้าห้อง</th><th>ออกห้อง</th><th></th></tr></thead>
+          <tbody id="notimeBody"></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button class="btn secondary" id="notimeClose">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ตั้งค่าสูตร ผ่าตัด -->
+  <div class="modal" id="formulaModal">
+    <div class="box">
+      <h3>ตั้งค่าสูตร Productivity ผ่าตัด</h3>
+      <label for="fHours">ชั่วโมงทำงานในเวร ต่อคน (ชม.)</label>
+      <input id="fHours" type="number" step="0.5">
+      <label>ชั่วโมงต่อราย ตามประเภท (เวลาเข้าห้อง ถึง ออกห้องผ่าตัด)</label>
+      <div class="row">
+        <div><small>ป.1 (0-90)</small><input id="fA1" type="number" step="0.01"></div>
+        <div><small>ป.2 (91-150)</small><input id="fA2" type="number" step="0.01"></div>
+        <div><small>ป.3 (151-210)</small><input id="fA3" type="number" step="0.01"></div>
+        <div><small>ป.4 (211-270)</small><input id="fA4" type="number" step="0.01"></div>
+        <div><small>ป.5 (271+)</small><input id="fA5" type="number" step="0.01"></div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="fSave">บันทึกสูตร</button>
+        <button class="btn secondary" id="fCancel">ยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="common.js?v=20"></script>
+  <script src="export.js?v=18"></script>
+  <script>
+    initTopbar();
+
+    const $ = (id) => document.getElementById(id);
+    const TYPE_NAME = ['0-90 นาที', '91-150 นาที', '151-210 นาที', '211-270 นาที', '271 นาทีขึ้นไป'];
+    const STAFF = { nurse: 'พยาบาล' };
+    const STAFF_KEYS = Object.keys(STAFF);
+    const sum = (arr) => arr.reduce((a, b) => a + b, 0);
+    let state = null;
+
+    // ---------- ตัวเลือกช่วงเวลา: รายวัน / รายเดือน / รายปี (ปีงบประมาณ) ----------
+    const today = todayStr();
+    $('dayFrom').value = $('dayTo').value = today;
+    // ตัวเลือกเดือน: ชื่อเดือนไทย + ปี พ.ศ. (เก็บค่าจริงเป็น YYYY-MM ในช่อง hidden)
+    const TH_MONTH_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+    const thisYear = new Date().getFullYear();
+    ['monthFrom', 'monthTo'].forEach((id) => {
+      $(id + 'M').innerHTML = TH_MONTH_FULL.map((n, i) => `<option value="${String(i + 1).padStart(2, '0')}">${n}</option>`).join('');
+      let yh = '';
+      for (let y = thisYear + 1; y >= thisYear - 10; y--) yh += `<option value="${y}">${y + 543}</option>`;
+      $(id + 'Y').innerHTML = yh;
+    });
+    function setMonth(id, ym) {
+      $(id).value = ym;
+      $(id + 'Y').value = ym.slice(0, 4);
+      $(id + 'M').value = ym.slice(5, 7);
+    }
+    ['monthFrom', 'monthTo'].forEach((id) => {
+      const sync = () => { $(id).value = `${$(id + 'Y').value}-${$(id + 'M').value}`; $(id).onchange(); };
+      $(id + 'M').onchange = sync;
+      $(id + 'Y').onchange = sync;
+    });
+    setMonth('monthFrom', today.slice(0, 7));
+    setMonth('monthTo', today.slice(0, 7));
+    const now = new Date();
+    const curFy = now.getMonth() >= 9 ? now.getFullYear() + 1 : now.getFullYear(); // ต.ค. ขึ้นปีงบใหม่
+    for (let y = curFy + 1; y >= curFy - 10; y--) {
+      const opt = `<option value="${y}">${y + 543}</option>`;
+      $('yearFrom').insertAdjacentHTML('beforeend', opt);
+      $('yearTo').insertAdjacentHTML('beforeend', opt);
+    }
+    $('yearFrom').value = $('yearTo').value = String(curFy);
+
+    const MODE_IDS = { day: ['dayFrom', 'dayTo'], month: ['monthFrom', 'monthTo'], year: ['yearFrom', 'yearTo'] };
+    const MODE_HEAD = { day: 'วันที่', month: 'เดือน', year: 'ปีงบประมาณ' };
+    const fyText = (y) => 'ปีงบประมาณ ' + (Number(y) + 543);
+
+    function current() {
+      const mode = $('mode').value;
+      const [fId, tId] = MODE_IDS[mode];
+      let from = $(fId).value;
+      let to = $(tId).value;
+      if (from && (!to || to < from)) {
+        to = from;
+        if (mode === 'month') setMonth(tId, from);
+        else $(tId).value = from;
+      }
+      return { mode, from, to };
+    }
+    function showModeFields() {
+      const mode = $('mode').value;
+      document.querySelectorAll('[data-mode]').forEach((el) => (el.hidden = el.dataset.mode !== mode));
+    }
+
+    // ป้ายชื่อของแต่ละแถว
+    function periodLabel(p, mode) {
+      if (mode === 'month') return thMonth(p.key);
+      if (mode === 'year') return fyText(p.key.slice(2));
+      return thDate(p.key);
+    }
+    // ข้อความช่วงที่เลือกทั้งหมด
+    function overallText(st = state) {
+      const one = (v) => (st.mode === 'month' ? thMonth(v) : st.mode === 'year' ? fyText(v) : thDate(v));
+      return st.from === st.to ? one(st.from) : `${one(st.from)} ถึง ${one(st.to)}`;
+    }
+
+    const staffB = (s) => n0(s.nurse);
+    // ชม.รวมผู้ป่วย = Σ(จำนวนผู้ป่วยแต่ละประเภท × ชม.ต่อราย)
+    const required = (types, f) => types.reduce((a, t, i) => a + t * f.orWeights[i], 0);
+    // ชม.ปฏิบัติงานจริง = จำนวนพยาบาล × ชม.ทำงานในเวร
+    const actual = (s, f) => staffB(s) * f.orHours;
+    // Productivity = ชม.รวมผู้ป่วย × 100 / (จำนวนพยาบาล × ชม.)
+    const calc = (R, H) => (H ? (R * 100) / H : null);
+
+    async function load() {
+      const { mode, from, to } = current();
+      if (!from) return;
+      $('tbody').innerHTML = '<tr><td colspan="7" class="loading">กำลังโหลดข้อมูล...</td></tr>';
+      try {
+        state = await api(`/api/or?mode=${mode}&from=${from}&to=${to}`);
+        render();
+      } catch (e) {
+        $('tbody').innerHTML = `<tr><td colspan="7" class="loading" style="color:#b91c1c">${esc(e.message)}</td></tr>`;
+      }
+    }
+
+    function renderHead() {
+      const f = state.formula;
+      $('thead').innerHTML = `
+        <tr>
+          <th>${MODE_HEAD[state.mode]}</th>
+          <th class="grp-type">ประเภทผู้ป่วย<br><small>(เวลาเข้าห้อง ถึง ออกห้อง × ชม./ราย)</small></th>
+          <th class="grp-staff">พยาบาล (คน)<br><small>× ${f.orHours} ชม.</small></th>
+          <th>จำนวนผู้ป่วย</th>
+          <th class="grp-prod">ชม.รวมผู้ป่วย</th>
+          <th class="grp-prod">ชม.ปฏิบัติงานจริง</th>
+          <th class="grp-prod">Productivity</th>
+        </tr>`;
+    }
+
+    const noTimeCount = () => sum(state.periods.map((p) => p.noTime));
+    const pendingCount = () => sum(state.periods.map((p) => p.pending));
+    const countOf = (x) => sum(x.types) + x.noTime; // จำนวนผ่าตัดทั้งหมด รวมที่ไม่มีเวลา
+    function showInfo() {
+      const n = noTimeCount();
+      const w = pendingCount();
+      $('info').innerHTML =
+        (n ? `<span class="room-warn">⚠ มีผู้ป่วย ${fmtInt(n)} ราย ที่ไม่มีเวลาเข้า/ออกห้องผ่าตัดครบใน HOSxP (หรือเวลาไม่ถูกต้อง) — นับในจำนวนผู้ป่วย แต่คิดชั่วโมงไม่ได้</span>` : '') +
+        (w ? `<span class="room-warn">ยังไม่นับรายการที่ยังไม่ได้ผ่าตัด (รอผ่าตัด) ${fmtInt(w)} ราย</span>` : '');
+    }
+    // ยอดรวมทุกช่วง
+    function totals() {
+      const tot = { nurse: 0, types: [0, 0, 0, 0, 0], noTime: noTimeCount() };
+      state.periods.forEach((p) => {
+        STAFF_KEYS.forEach((k) => (tot[k] += n0(p.staff[k])));
+        p.types.forEach((t, j) => (tot.types[j] += t));
+      });
+      return tot;
+    }
+    // หลายช่วง: มีแถว "รวม" ของแต่ละช่วง (ช่วงเดียวใช้แถวรวมทั้งหมด)
+    const multi = () => state.periods.length > 1;
+
+    // แนวทางการคำนวณ
+    function renderGuide() {
+      const f = state.formula;
+      $('guide').innerHTML = `
+        <h3>แนวทางการคำนวณ Productivity ผ่าตัด</h3>
+        <div class="frac">Productivity = <span><span>ชม.รวมผู้ป่วย × 100</span><span>จำนวนพยาบาล × ${f.orHours} ชม.</span></span></div>
+        <b>เกณฑ์มาตรฐาน 90% - 110%</b>
+        <h4>1. ชม.รวมผู้ป่วย (ตัวตั้ง) จำแนกตามเวลาตั้งแต่เข้าห้อง ถึง ออกห้องผ่าตัด (เข้าห้องไม่เกิน 16:00 น. แต่ออกเกิน 16:30 น. คิดถึง 16:30 น.)</h4>
+        <ul>${TYPE_NAME.map((n, i) => `<li>${n} = ประเภท ${i + 1} × <b>${f.orWeights[i]}</b> ชม.</li>`).join('')}</ul>
+        <h4>2. ชม.ปฏิบัติงานจริง (ตัวหาร)</h4>
+        <ul><li>จำนวนพยาบาลที่ขึ้นปฏิบัติงานจริง × <b>${f.orHours}</b> ชม.</li></ul>`;
+    }
+
+    function render() {
+      $('title').textContent = `ผ่าตัด ${state.mode === 'day' ? 'วันที่ ' : ''}${overallText()}`;
+      showInfo();
+      renderHead();
+      renderGuide();
+      const span = multi() ? 7 : 6; // ประเภท 1-5 + ไม่มีเวลา (+ รวม)
+      $('tbody').innerHTML = state.periods.map((p, pi) => state.formula.orWeights.map((w, i) => `
+          <tr data-p="${pi}" class="${i === 0 ? 'pstart' : ''}">
+            ${i === 0 ? `<td rowspan="${span}" class="name" style="font-weight:600">${periodLabel(p, state.mode)}</td>` : ''}
+            <td class="name">ประเภท ${i + 1} (${TYPE_NAME[i]}) <small data-w="${i}"></small></td>
+            ${i === 0 ? STAFF_KEYS.map((k) => `<td rowspan="${span}"><input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" data-k="${k}" value="${p.staff[k] ?? ''}" placeholder="0"></td>`).join('') : ''}
+            <td>${fmtInt(p.types[i])}</td>
+            <td data-r="${pi}-${i}"></td>
+            ${i === 0 ? `<td rowspan="${span}" data-h="${pi}"></td><td rowspan="${span}" data-prod="${pi}"></td>` : ''}
+          </tr>`).join('') + `
+          <tr><td class="name">ไม่มีเวลาเข้า/ออกห้อง</td><td>${fmtInt(p.noTime)}</td><td>-</td></tr>` + (multi() ? `
+          <tr class="total sub"><td class="name">รวม</td><td>${fmtInt(countOf(p))}</td><td data-rsum="${pi}"></td></tr>` : '')).join('')
+        + '<tr class="total" id="totalRow"></tr>';
+      $('tbody').querySelectorAll('input').forEach((inp) => (inp.oninput = onInput));
+      recalc();
+    }
+
+    function onInput(e) {
+      const p = state.periods[e.target.closest('tr').dataset.p];
+      p.staff[e.target.dataset.k] = staffValue(e.target);
+      $('savedHint').textContent = 'ยังไม่ได้บันทึก';
+      recalc();
+    }
+
+    function recalc() {
+      const f = state.formula;
+      const at = (sel) => $('tbody').querySelector(sel);
+      $('tbody').querySelectorAll('[data-w]').forEach((el) => (el.textContent = `× ${f.orWeights[el.dataset.w]}`));
+      state.periods.forEach((p, pi) => {
+        const R = required(p.types, f);
+        const H = actual(p.staff, f);
+        p.types.forEach((t, i) => (at(`[data-r="${pi}-${i}"]`).textContent = fmt(t * f.orWeights[i])));
+        if (multi()) at(`[data-rsum="${pi}"]`).textContent = fmt(R);
+        at(`[data-h="${pi}"]`).textContent = fmt(H);
+        at(`[data-prod="${pi}"]`).innerHTML = prodBadge(calc(R, H), true);
+      });
+      const tot = totals();
+      const R = required(tot.types, f);
+      const H = actual(tot, f);
+      $('totalRow').innerHTML = `<td colspan="2" class="name">รวมทั้งหมด</td>
+        ${STAFF_KEYS.map((k) => `<td>${fmtInt(tot[k])}</td>`).join('')}<td>${fmtInt(countOf(tot))}</td>
+        <td>${fmt(R)}</td><td>${fmt(H)}</td><td>${prodBadge(calc(R, H), true)}</td>`;
+      $('formulaNote').textContent =
+        `สูตร: Productivity = ชม.รวมผู้ป่วย × 100 / (จำนวนพยาบาล × ${f.orHours})  โดย ชม.รวมผู้ป่วย = Σ(จำนวนผู้ป่วยประเภท 1-5 × ${f.orWeights.join(' / ')})` +
+        { day: ' (กรอกจำนวนพยาบาลที่ขึ้นปฏิบัติงานจริง รวมทุกเวรของวันนั้น)',
+          month: ' (รายเดือน: กรอกจำนวนพยาบาลรวมทุกเวรทั้งเดือน)',
+          year: ' (รายปี: กรอกจำนวนพยาบาลรวมทุกเวรทั้งปีงบประมาณ)' }[state.mode];
+    }
+
+    // ---------- พิมพ์ ----------
+    const slashDate = (s) => { const [y, m, d] = s.split('-').map(Number); return `${d}/${m}/${y + 543}`; };
+    // ป้ายชื่อแถวในใบพิมพ์ เช่น 19/10/2569, ต.ค. 2569, ปีงบประมาณ 2569
+    const printLabel = (p) => (state.mode === 'day' ? slashDate(p.key) : periodLabel(p, state.mode));
+    const printOverall = () => {
+      if (state.mode !== 'day') return overallText();
+      return state.from === state.to ? slashDate(state.from) : `${slashDate(state.from)} - ${slashDate(state.to)}`;
+    };
+    // เกณฑ์: < 90 ต่ำกว่าเกณฑ์, 90-110 เหมาะสม, > 110 สูงกว่าเกณฑ์
+    const grade = (v) => (v == null || !isFinite(v) ? null : v < 90 ? ['low', 'ต่ำกว่าเกณฑ์'] : v > 110 ? ['high', 'สูงกว่าเกณฑ์'] : ['ok', 'เหมาะสม']);
+    const gradeTag = (v) => { const g = grade(v); return g ? `<span class="pg ${g[0]}">${g[1]}</span>` : ''; };
+    const pscore = (v) => { const g = grade(v); return g ? `<span class="pv ${g[0]}">${fmt(v)}</span> ${gradeTag(v)}` : '-'; };
+
+    // สร้างใบพิมพ์ใน #printArea (ใช้ร่วมกันทั้งปุ่มพิมพ์และ Export Excel)
+    function buildReport() {
+      if (!state) return false;
+      const f = state.formula;
+      const span = multi() ? 7 : 6;
+      const body = state.periods.map((p) => {
+        const R = required(p.types, f);
+        const H = actual(p.staff, f);
+        return p.types.map((t, i) => `<tr class="${i === 0 ? 'pstart' : ''}">
+            ${i === 0 ? `<td rowspan="${span}" class="b">${printLabel(p)}</td>` : ''}
+            <td class="l">ประเภท ${i + 1} (${TYPE_NAME[i]}) × ${f.orWeights[i]}</td>
+            ${i === 0 ? STAFF_KEYS.map((k) => `<td rowspan="${span}">${n0(p.staff[k])}</td>`).join('') : ''}
+            <td>${fmtInt(t)}</td>
+            <td>${fmt(t * f.orWeights[i])}</td>
+            ${i === 0 ? `<td rowspan="${span}">${fmt(H)}</td><td rowspan="${span}">${pscore(calc(R, H))}</td>` : ''}
+          </tr>`).join('') + `<tr><td class="l">ไม่มีเวลาเข้า/ออกห้อง</td><td>${fmtInt(p.noTime)}</td><td>-</td></tr>`
+          + (multi() ? `<tr class="b"><td class="l">รวม</td><td>${fmtInt(countOf(p))}</td><td>${fmt(R)}</td></tr>` : '');
+      }).join('');
+      const tot = totals();
+      const R = required(tot.types, f);
+      const H = actual(tot, f);
+      const P = calc(R, H);
+      const blanks = '<td></td>'.repeat(4);
+      const sumRow = (label, value, cls = 'l b') =>
+        `<tr><td colspan="2" class="${cls}">${label}</td><td class="b">${value}</td>${blanks}</tr>`;
+
+      $('printArea').innerHTML = `
+        <table class="ptable" border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse;border:1px solid #000">
+          <colgroup>
+            <col style="width:13%"><col style="width:30%"><col style="width:10%"><col style="width:9%">
+            <col style="width:10%"><col style="width:10%"><col style="width:18%">
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="big">${MODE_HEAD[state.mode]}</th>
+              <th colspan="2">${printOverall()}</th>
+              <th colspan="3" class="big">ผ่าตัด</th>
+              <th rowspan="2" class="big">Productivity</th>
+            </tr>
+            <tr>
+              <th>${MODE_HEAD[state.mode]}</th>
+              <th class="shade">ประเภทผู้ป่วย<br>(เวลาเข้าห้อง ถึง ออกห้อง × ชม./ราย)</th>
+              <th class="shade">พยาบาล<br><small>× ${f.orHours}</small></th>
+              <th>จำนวน<br>ผู้ป่วย</th>
+              <th>ชม.รวม<br>ผู้ป่วย</th>
+              <th>ชม.ปฏิบัติ<br>งานจริง</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${body}
+            <tr class="b pstart">
+              <td colspan="2" class="l">รวมทั้งหมด</td>
+              ${STAFF_KEYS.map((k) => `<td>${fmtInt(tot[k])}</td>`).join('')}<td>${fmtInt(countOf(tot))}</td>
+              <td>${fmt(R)}</td>
+              <td>${fmt(H)}</td>
+              <td>${pscore(P)}</td>
+            </tr>
+            ${sumRow('จำนวนผู้ป่วยผ่าตัด รวม', fmtInt(countOf(tot)))}
+            ${tot.types.map((t, i) => sumRow(`ประเภท ${i + 1} (${TYPE_NAME[i]})`, fmtInt(t), 'r')).join('')}
+            ${sumRow('ไม่มีเวลาเข้า/ออกห้อง', fmtInt(tot.noTime), 'r')}
+            ${sumRow('ชม.รวมผู้ป่วย', fmt(R))}
+            ${sumRow('จำนวนพยาบาล', fmtInt(staffB(tot)))}
+            ${sumRow('ชม. ปฏิบัติงานจริง', fmt(H))}
+            <tr>
+              <td colspan="2" class="l b">Productivity (90-110)</td>
+              <td class="b">${grade(P) ? `<span class="pv ${grade(P)[0]}">${fmt(P)}</span>` : '-'}</td>
+              <td colspan="4" class="l b">${gradeTag(P)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="pnote">สูตร: Productivity = ชม.รวมผู้ป่วย × 100 / (จำนวนพยาบาล × ${f.orHours})
+          &nbsp; ชม.รวมผู้ป่วย = Σ(จำนวนผู้ป่วยประเภท 1-5 × ${f.orWeights.join(' / ')})</div>
+        ${tot.noTime ? `<div class="pnote">หมายเหตุ: มีผู้ป่วย ${fmtInt(tot.noTime)} ราย ไม่มีเวลาเข้า/ออกห้องครบ (หรือเวลาไม่ถูกต้อง) จึงไม่ถูกนำมาคิดชั่วโมง</div>` : ''}
+        <div class="pnote">เกณฑ์: <span class="pg low">&lt; 90 ต่ำกว่าเกณฑ์</span>
+          <span class="pg ok">90-110 เหมาะสม</span>
+          <span class="pg high">&gt; 110 สูงกว่าเกณฑ์</span></div>`;
+    }
+    $('printBtn').onclick = () => { if (buildReport() !== false) window.print(); };
+    // ชื่อไฟล์ใช้ปี พ.ศ. เช่น 2569-10-19
+    const beDate = (s) => String(Number(s.slice(0, 4)) + 543) + s.slice(4);
+    setupExcelButton($('excelBtn'), buildReport, 'ผ่าตัด', () => `Productivity_ผ่าตัด_${{ day: 'รายวัน', month: 'รายเดือน', year: 'ปีงบ' }[state.mode]}_${state.from === state.to ? beDate(state.from) : `${beDate(state.from)}_ถึง_${beDate(state.to)}`}.xlsx`);
+
+    // ---------- เคลียร์จำนวนเจ้าหน้าที่ (ต้องกดยืนยันก่อน) ----------
+    $('clearBtn').onclick = () => {
+      if (!state) return;
+      $('clearText').textContent = `ต้องการเคลียร์จำนวนเจ้าหน้าที่ห้องผ่าตัด ${state.mode === 'day' ? 'วันที่ ' : ''}${overallText()} ใช่หรือไม่?`;
+      $('clearModal').classList.add('show');
+      $('clearNo').focus(); // ปุ่มเริ่มต้นคือ "ยกเลิก" กันกด Enter พลาด
+    };
+    $('clearNo').onclick = () => $('clearModal').classList.remove('show');
+    $('clearModal').onclick = (e) => { if (e.target.id === 'clearModal') $('clearModal').classList.remove('show'); };
+    $('clearYes').onclick = async () => {
+      $('clearYes').disabled = true;
+      try {
+        await api('/api/or/staff/clear', { method: 'POST', body: { keys: state.periods.map((p) => p.key) } });
+        state.periods.forEach((p) => (p.staff = {}));
+        render();
+        $('savedHint').textContent = '✔ เคลียร์แล้ว';
+        $('clearModal').classList.remove('show');
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        $('clearYes').disabled = false;
+      }
+    };
+
+    $('saveBtn').onclick = async () => {
+      if (!state) return;
+      try {
+        await api('/api/or/staff', { method: 'POST', body: { items: state.periods.map((p) => ({ key: p.key, staff: p.staff })) } });
+        $('savedHint').textContent = '✔ บันทึกแล้ว';
+      } catch (e) { alert(e.message); }
+    };
+
+    $('loadBtn').onclick = load;
+    $('mode').onchange = () => { showModeFields(); load(); };
+    // ให้ช่องที่แสดงตรงกับ "ดูข้อมูลแบบ" ตั้งแต่เปิดหน้า (กันเบราว์เซอร์จำค่าเดิมไว้ตอนรีเฟรช)
+    showModeFields();
+    window.addEventListener('pageshow', showModeFields);
+    Object.values(MODE_IDS).flat().forEach((id) => ($(id).onchange = load));
+    // ---------- ตั้งค่าสูตร (เฉพาะผ่าตัด) ----------
+    $('formulaBtn').onclick = async () => {
+      try {
+        const fm = await api('/api/or/formula');
+        fm.orWeights.forEach((w, i) => ($('fA' + (i + 1)).value = w));
+        $('fHours').value = fm.orHours;
+        $('formulaModal').classList.add('show');
+      } catch (e) { alert(e.message); }
+    };
+    $('fCancel').onclick = () => $('formulaModal').classList.remove('show');
+
+    // ---------- รายชื่อที่ไม่มีเวลาเข้า/ออกห้อง ----------
+    let notimeChanged = false;
+    const hhmm = (dt) => (dt ? dt.slice(11, 16) : '');
+    // ช่องวันที่/เวลา: มีค่าใน HOSxP แล้ว = แสดงเป็นตัวหนังสือ (แก้ไม่ได้), ว่าง = ช่องกรอก
+    function dtCell(kind, date, time, defDate) {
+      const d = date ? `<span class="has">${esc(thDate(date))}</span>` : `<input type="date" data-f="${kind}Date" value="${esc(defDate || '')}">`;
+      const t = time ? `<span class="has">${esc(time)} น.</span>` : `<input type="time" data-f="${kind}Time">`;
+      return `<div class="tin">${d}${t}</div>`;
+    }
+    function notimeRow(r, i) {
+      const bad = r.enterTime && r.leaveTime && r.enterDate; // ครบแต่ออกก่อนเข้า
+      const def = r.date; // วันที่เริ่มต้นของช่องกรอก = วันที่ผ่าตัด
+      return `<tr data-id="${r.id}">
+        <td>${i + 1}</td><td>${esc(thDate(r.date))}</td><td>${esc(r.hn)}</td><td class="l">${esc(r.name)}</td>
+        <td class="l">${esc(r.room)}${r.room && r.operation ? '<br>' : ''}<small>${esc(r.operation)}</small></td>
+        <td class="ref">${r.begin ? esc(thDate(r.begin.slice(0, 10))) + ' ' + hhmm(r.begin) + '<br>ถึง ' + (r.end ? (r.end.slice(0, 10) !== r.begin.slice(0, 10) ? esc(thDate(r.end.slice(0, 10))) + ' ' : '') + hhmm(r.end) : '-') : '-'}</td>
+        <td>${dtCell('enter', r.enterDate, r.enterTime, def)}</td>
+        <td>${dtCell('leave', r.leaveDate, r.leaveTime, r.enterDate || def)}</td>
+        <td>${bad ? '<span class="bad">เวลาออกก่อนเวลาเข้า<br>กรุณาแก้ไขใน HOSxP</span>' : '<button class="btn sm" data-save>บันทึก</button>'}</td>
+      </tr>`;
+    }
+    async function loadNotime() {
+      const { mode, from, to } = current();
+      $('notimeBody').innerHTML = '<tr><td colspan="9" class="loading">กำลังโหลด...</td></tr>';
+      try {
+        const rows = await api(`/api/or/notime?mode=${mode}&from=${from}&to=${to}`);
+        $('notimeBody').innerHTML = rows.length ? rows.map(notimeRow).join('')
+          : '<tr><td colspan="9" class="loading">ไม่มีรายการที่ขาดเวลาเข้า/ออกห้องในช่วงนี้ 🎉</td></tr>';
+      } catch (e) {
+        $('notimeBody').innerHTML = `<tr><td colspan="9" class="loading" style="color:#b91c1c">${esc(e.message)}</td></tr>`;
+      }
+    }
+    $('notimeBtn').onclick = () => {
+      const { mode, from, to } = current();
+      if (!from) return;
+      $('notimeRange').textContent = overallText({ mode, from, to });
+      notimeChanged = false;
+      $('notimeModal').classList.add('show');
+      loadNotime();
+    };
+    $('notimeClose').onclick = () => {
+      $('notimeModal').classList.remove('show');
+      if (notimeChanged) load(); // คำนวณใหม่ด้วยเวลาที่บันทึก
+    };
+    $('notimeBody').addEventListener('click', async (ev) => {
+      const btn = ev.target.closest('[data-save]');
+      if (!btn) return;
+      const tr = btn.closest('tr');
+      const body = { id: tr.dataset.id };
+      tr.querySelectorAll('[data-f]').forEach((el) => (body[el.dataset.f] = el.value));
+      // วันที่อย่างเดียวโดยไม่มีเวลา ไม่บันทึก (กันวันที่ค่าเริ่มต้นถูกบันทึกโดยไม่ตั้งใจ)
+      if (!body.enterTime) delete body.enterDate;
+      if (!body.leaveTime) delete body.leaveDate;
+      if (!body.enterTime && !body.leaveTime) return alert('กรุณากรอกเวลาเข้าห้องหรือเวลาออกห้อง');
+      btn.disabled = true;
+      try {
+        await api('/api/or/notime', { method: 'POST', body });
+        notimeChanged = true;
+        await loadNotime();
+      } catch (e) {
+        alert(e.message);
+        btn.disabled = false;
+      }
+    });
+    $('fSave').onclick = async () => {
+      try {
+        const fm = await api('/api/or/formula', { method: 'POST', body: { orWeights: [1, 2, 3, 4, 5].map((i) => $('fA' + i).value), orHours: $('fHours').value } });
+        $('formulaModal').classList.remove('show');
+        if (state) { state.formula = fm; renderHead(); renderGuide(); recalc(); }
+      } catch (e) { alert(e.message); }
+    };
+    load();
+  </script>
+</body>
+</html>

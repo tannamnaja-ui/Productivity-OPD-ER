@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>หน้าหลัก - Productivity OPD/ER</title>
+  <link rel="stylesheet" href="style.css?v=16">
+</head>
+<body>
+  <div class="topbar">
+    <a class="brand" href="home.html">Productivity OPD / ER</a>
+    <div class="user"><span>👤 <span id="userName"></span></span><button class="btn secondary sm" id="logoutBtn">ออกจากระบบ</button></div>
+  </div>
+  <div class="container">
+    <h2 class="page-title">เลือกหน่วยงาน</h2>
+    <div class="menu-grid">
+      <a class="menu-box opd" href="opd.html">
+        <div class="icon">🏥</div>
+        <h2>ผู้ป่วยนอก (OPD)</h2>
+        <p>Productivity รายห้องตรวจ แยกตามวัน</p>
+      </a>
+      <a class="menu-box er" href="er.html">
+        <div class="icon">🚑</div>
+        <h2>ฉุกเฉิน (ER)</h2>
+        <p>Productivity แยกเวร ดึก / เช้า / บ่าย รายวัน หรือรายเดือน</p>
+      </a>
+      <a class="menu-box anes" href="anes.html">
+        <div class="icon">💉</div>
+        <h2>วิสัญญี</h2>
+        <p>Productivity ตาม ASA 1-5 รายวัน รายเดือน หรือรายปี</p>
+      </a>
+      <a class="menu-box or" href="or.html">
+        <div class="icon">🩺</div>
+        <h2>ผ่าตัด</h2>
+        <p>Productivity ห้องผ่าตัด รายวัน รายเดือน หรือรายปี</p>
+      </a>
+    </div>
+    <div style="margin-top:20px">
+      <a class="btn secondary" href="log.html">📋 ประวัติการใช้งาน (Log)</a>
+    </div>
+  </div>
+  <script src="common.js?v=16"></script>
+  <script>initTopbar();</script>
+</body>
+</html>

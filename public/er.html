@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Productivity ER</title>
+  <link rel="stylesheet" href="style.css?v=16">
+</head>
+<body>
+  <div class="topbar er">
+    <a class="brand" href="home.html">← Productivity ฉุกเฉิน (ER)</a>
+    <div class="user"><span>👤 <span id="userName"></span></span><button class="btn secondary sm" id="logoutBtn">ออกจากระบบ</button></div>
+  </div>
+
+  <div class="container">
+    <div class="panel toolbar">
+      <div class="field">
+        <label for="mode">ดูข้อมูลแบบ</label>
+        <select id="mode" autocomplete="off">
+          <option value="day">รายวัน</option>
+          <option value="month">รายเดือน</option>
+          <option value="year">รายปี (ปีงบประมาณ)</option>
+        </select>
+      </div>
+      <!-- รายวัน -->
+      <div class="field" data-mode="day"><label for="dayFrom">วันที่</label><input type="date" id="dayFrom"></div>
+      <div class="field" data-mode="day"><label for="dayTo">ถึงวันที่</label><input type="date" id="dayTo"></div>
+      <!-- รายเดือน -->
+      <div class="field" data-mode="month" hidden>
+        <label for="monthFromM">เดือน</label>
+        <div class="mpick"><select id="monthFromM"></select><select id="monthFromY" aria-label="ปี พ.ศ."></select></div>
+        <input type="hidden" id="monthFrom">
+      </div>
+      <div class="field" data-mode="month" hidden>
+        <label for="monthToM">ถึงเดือน</label>
+        <div class="mpick"><select id="monthToM"></select><select id="monthToY" aria-label="ปี พ.ศ."></select></div>
+        <input type="hidden" id="monthTo">
+      </div>
+      <!-- รายปี -->
+      <div class="field" data-mode="year" hidden><label for="yearFrom">ปีงบประมาณ</label><select id="yearFrom"></select></div>
+      <div class="field" data-mode="year" hidden><label for="yearTo">ถึงปีงบประมาณ</label><select id="yearTo"></select></div>
+      <button class="btn danger" id="loadBtn">แสดงข้อมูล</button>
+      <button class="btn" id="saveBtn">💾 บันทึกจำนวนเจ้าหน้าที่</button>
+      <span class="saved-hint" id="savedHint"></span>
+      <div class="spacer"></div>
+      <button class="btn danger" id="clearBtn">🗑 เคลียร์จำนวนเจ้าหน้าที่</button>
+      <button class="btn secondary" id="roomBtn">🏥 ตั้งค่าห้องฉุกเฉิน</button>
+      <button class="btn secondary" id="formulaBtn">ตั้งค่าสูตร</button>
+      <button class="btn secondary" id="excelBtn">📊 Export Excel</button>
+      <button class="btn secondary" id="printBtn">🖨 พิมพ์</button>
+    </div>
+
+    <div class="panel">
+      <h2 class="page-title" id="title">ER</h2>
+      <div class="room-info" id="roomInfo"></div>
+      <div class="table-wrap">
+        <table>
+          <thead id="thead"></thead>
+          <tbody id="tbody"><tr><td colspan="13" class="loading">เลือกช่วงเวลาแล้วกด "แสดงข้อมูล"</td></tr></tbody>
+        </table>
+      </div>
+      <div class="formula-note" id="formulaNote"></div>
+      <div class="legend" style="margin-top:8px">
+        เวร: ดึก 00:00-07:59 · เช้า 08:00-15:59 · บ่าย 16:00-23:59 &nbsp;|&nbsp; เกณฑ์:
+        <span class="prod low">&lt; 90</span>
+        <span class="prod ok">90-110</span>
+        <span class="prod high">&gt; 110</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- แบบฟอร์มสำหรับพิมพ์ -->
+  <div id="printArea" class="print-only"></div>
+
+  <!-- ตั้งค่าห้องฉุกเฉิน -->
+  <div class="modal" id="roomModal">
+    <div class="box room-box">
+      <h3>🏥 ตั้งค่าห้องฉุกเฉิน</h3>
+      <div class="saved-hint">เลือกห้องตรวจที่เป็นห้องฉุกเฉิน (เลือกได้หลายห้อง) ระบบจะนับเฉพาะผู้ป่วยที่ส่งมาห้องเหล่านี้ (ovst.main_dep)</div>
+      <label>ห้องที่เลือกแล้ว</label>
+      <div class="chips" id="roomChips"></div>
+      <label for="roomSearch">ค้นหาห้อง (รหัส / ชื่อห้อง)</label>
+      <input id="roomSearch" placeholder="พิมพ์เพื่อค้นหา เช่น ER, ฉุกเฉิน, 010">
+      <div class="room-list" id="roomList"><div class="loading">กำลังโหลด...</div></div>
+      <div class="actions">
+        <button class="btn" id="roomSave">บันทึกห้องฉุกเฉิน</button>
+        <button class="btn secondary" id="roomCancel">ยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ยืนยันการเคลียร์จำนวนเจ้าหน้าที่ -->
+  <div class="modal" id="clearModal">
+    <div class="box confirm-box">
+      <div class="confirm-icon">⚠️</div>
+      <h3>ยืนยันการเคลียร์จำนวนเจ้าหน้าที่</h3>
+      <p id="clearText"></p>
+      <p class="confirm-warn">ข้อมูลจำนวนเจ้าหน้าที่ของทุกเวรในช่วงวันที่นี้จะถูกลบ และระบบจะบันทึก Log ไว้</p>
+      <div class="actions">
+        <button class="btn danger" id="clearYes">ใช่, เคลียร์</button>
+        <button class="btn secondary" id="clearNo">ยกเลิก</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="common.js?v=19"></script>
+  <script src="export.js?v=16"></script>
+  <script>
+    document.body.insertAdjacentHTML('beforeend', formulaModalHtml('er'));
+    initTopbar();
+
+    const $ = (id) => document.getElementById(id);
+    const SHIFT_NAME = { 3: 'ดึก', 1: 'เช้า', 2: 'บ่าย' };
+    const TYPE_NAME = ['Resuscitation', 'Emergency', 'Urgent', 'Semi-urgent', 'Non-urgent'];
+    let state = null;
+
+    // ---------- ตัวเลือกช่วงเวลา: รายวัน / รายเดือน / รายปี (ปีงบประมาณ) ----------
+    const today = todayStr();
+    $('dayFrom').value = $('dayTo').value = today;
+    // ตัวเลือกเดือน: ชื่อเดือนไทย + ปี พ.ศ. (เก็บค่าจริงเป็น YYYY-MM ในช่อง hidden)
+    const TH_MONTH_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+    const thisYear = new Date().getFullYear();
+    ['monthFrom', 'monthTo'].forEach((id) => {
+      $(id + 'M').innerHTML = TH_MONTH_FULL.map((n, i) => `<option value="${String(i + 1).padStart(2, '0')}">${n}</option>`).join('');
+      let yh = '';
+      for (let y = thisYear + 1; y >= thisYear - 10; y--) yh += `<option value="${y}">${y + 543}</option>`;
+      $(id + 'Y').innerHTML = yh;
+    });
+    function setMonth(id, ym) {
+      $(id).value = ym;
+      $(id + 'Y').value = ym.slice(0, 4);
+      $(id + 'M').value = ym.slice(5, 7);
+    }
+    ['monthFrom', 'monthTo'].forEach((id) => {
+      const sync = () => { $(id).value = `${$(id + 'Y').value}-${$(id + 'M').value}`; $(id).onchange(); };
+      $(id + 'M').onchange = sync;
+      $(id + 'Y').onchange = sync;
+    });
+    setMonth('monthFrom', today.slice(0, 7));
+    setMonth('monthTo', today.slice(0, 7));
+    const now = new Date();
+    const curFy = now.getMonth() >= 9 ? now.getFullYear() + 1 : now.getFullYear(); // ต.ค. ขึ้นปีงบใหม่
+    for (let y = curFy + 1; y >= curFy - 10; y--) {
+      const opt = `<option value="${y}">${y + 543}</option>`;
+      $('yearFrom').insertAdjacentHTML('beforeend', opt);
+      $('yearTo').insertAdjacentHTML('beforeend', opt);
+    }
+    $('yearFrom').value = $('yearTo').value = String(curFy);
+
+    const MODE_IDS = { day: ['dayFrom', 'dayTo'], month: ['monthFrom', 'monthTo'], year: ['yearFrom', 'yearTo'] };
+    const MODE_HEAD = { day: 'วันที่', month: 'เดือน', year: 'ปีงบประมาณ' };
+    const fyText = (y) => 'ปีงบประมาณ ' + (Number(y) + 543);
+
+    function current() {
+      const mode = $('mode').value;
+      const [fId, tId] = MODE_IDS[mode];
+      let from = $(fId).value;
+      let to = $(tId).value;
+      if (from && (!to || to < from)) {
+        to = from;
+        if (mode === 'month') setMonth(tId, from);
+        else $(tId).value = from;
+      }
+      return { mode, from, to };
+    }
+    function showModeFields() {
+      const mode = $('mode').value;
+      document.querySelectorAll('[data-mode]').forEach((el) => (el.hidden = el.dataset.mode !== mode));
+    }
+
+    // ป้ายชื่อของแต่ละแถว
+    function periodLabel(p, mode) {
+      if (mode === 'month') return thMonth(p.key);
+      if (mode === 'year') return fyText(p.key.slice(2));
+      return thDate(p.key);
+    }
+    // ข้อความช่วงที่เลือกทั้งหมด
+    function overallText(st = state) {
+      const one = (v) => (st.mode === 'month' ? thMonth(v) : st.mode === 'year' ? fyText(v) : thDate(v));
+      return st.from === st.to ? one(st.from) : `${one(st.from)} ถึง ${one(st.to)}`;
+    }
+
+    function staffB(s, f) {
+      if (f.erStaffBase === 'rn') return n0(s.rn);
+      if (f.erStaffBase === 'rn+staff') return n0(s.rn) + n0(s.staff);
+      return n0(s.staff);
+    }
+    // A = Σ(จำนวนผู้ป่วยแต่ละประเภท × ค่าน้ำหนัก)
+    const workload = (types, f) => types.reduce((sum, t, i) => sum + t * f.erWeights[i], 0);
+    // Productivity = A × 100 / (B × ชม.)
+    const calc = (A, B, f) => (B ? (A * 100) / (B * f.hoursPerShift) : null);
+
+    async function load() {
+      const { mode, from, to } = current();
+      if (!from) return;
+      $('tbody').innerHTML = '<tr><td colspan="13" class="loading">กำลังโหลดข้อมูล...</td></tr>';
+      try {
+        state = await api(`/api/er?mode=${mode}&from=${from}&to=${to}`);
+        render();
+      } catch (e) {
+        $('tbody').innerHTML = `<tr><td colspan="13" class="loading" style="color:#b91c1c">${esc(e.message)}</td></tr>`;
+      }
+    }
+
+    function renderHead() {
+      const f = state.formula;
+      $('thead').innerHTML = `
+        <tr>
+          <th rowspan="2">${MODE_HEAD[state.mode]}</th>
+          <th rowspan="2">เวร</th>
+          <th colspan="2" class="grp-staff">เจ้าหน้าที่</th>
+          <th rowspan="2">จำนวนผู้ป่วย<br>ทั้งหมด</th>
+          <th colspan="5" class="grp-type">จำแนกประเภทผู้ป่วย ER (ค่าน้ำหนัก)</th>
+          <th rowspan="2" class="grp-prod">ชม.ความต้องการ<br>การพยาบาล (A)</th>
+          <th rowspan="2" class="grp-prod">Productivity</th>
+        </tr>
+        <tr>
+          <th class="grp-staff">RN</th><th class="grp-staff">Staff</th>
+          ${f.erWeights.map((w, i) => `<th class="grp-type" title="${TYPE_NAME[i]}">${i + 1}<br><small>${w}</small></th>`).join('')}
+        </tr>`;
+    }
+
+    function render() {
+      $('title').textContent = `ER ${state.mode === 'day' ? 'วันที่ ' : ''}${overallText()}`;
+      showRoomInfo();
+      renderHead();
+      let html = '';
+      state.periods.forEach((p, pi) => {
+        p.shifts.forEach((sh, si) => {
+          const s = p.staff[sh.shift] || {};
+          html += `<tr data-p="${pi}" data-s="${si}" class="${si === 0 ? 'pstart' : ''}">
+            ${si === 0 ? `<td rowspan="3" class="name" style="font-weight:600">${periodLabel(p, state.mode)}</td>` : ''}
+            <td>${SHIFT_NAME[sh.shift]}</td>
+            <td><input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" data-k="rn" value="${s.rn ?? ''}" placeholder="0"></td>
+            <td><input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" data-k="staff" value="${s.staff ?? ''}" placeholder="0"></td>
+            <td>${fmtInt(sh.total)}</td>
+            ${sh.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
+            <td class="a-cell"></td>
+            <td class="prod-cell"></td>
+          </tr>`;
+        });
+      });
+      html += '<tr class="total" id="totalRow"></tr>';
+      $('tbody').innerHTML = html;
+      $('tbody').querySelectorAll('input').forEach((inp) => (inp.oninput = onInput));
+      recalc();
+    }
+
+    function onInput(e) {
+      const tr = e.target.closest('tr');
+      const p = state.periods[tr.dataset.p];
+      const sh = p.shifts[tr.dataset.s];
+      const s = (p.staff[sh.shift] = p.staff[sh.shift] || {});
+      s[e.target.dataset.k] = staffValue(e.target);
+      $('savedHint').textContent = 'ยังไม่ได้บันทึก';
+      recalc();
+    }
+
+    function recalc() {
+      const f = state.formula;
+      const tot = { rn: 0, staff: 0, total: 0, types: [0, 0, 0, 0, 0] };
+      state.periods.forEach((p, pi) => {
+        p.shifts.forEach((sh, si) => {
+          const s = p.staff[sh.shift] || {};
+          const A = workload(sh.types, f);
+          const tr = document.querySelector(`tr[data-p="${pi}"][data-s="${si}"]`);
+          tr.querySelector('.a-cell').textContent = fmt(A);
+          tr.querySelector('.prod-cell').innerHTML = prodBadge(calc(A, staffB(s, f), f), true);
+          tot.rn += n0(s.rn); tot.staff += n0(s.staff); tot.total += sh.total;
+          sh.types.forEach((t, j) => (tot.types[j] += t));
+        });
+      });
+      const A = workload(tot.types, f);
+      $('totalRow').innerHTML = `<td colspan="2" class="name">รวมทั้งหมด</td>
+        <td>${fmtInt(tot.rn)}</td><td>${fmtInt(tot.staff)}</td><td>${fmtInt(tot.total)}</td>
+        ${tot.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
+        <td>${fmt(A)}</td><td>${prodBadge(calc(A, staffB(tot, f), f), true)}</td>`;
+      const bName = { staff: 'Staff', rn: 'RN', 'rn+staff': 'RN + Staff' }[f.erStaffBase];
+      $('formulaNote').textContent =
+        `สูตร: Productivity = A × 100 / (B × ${f.hoursPerShift})  โดย A = Σ(จำนวนผู้ป่วยแต่ละประเภท × ค่าน้ำหนัก ` +
+        `${f.erWeights.join(' / ')}), B = จำนวนเจ้าหน้าที่ (${bName}) ของเวรนั้น` +
+        { day: ' (กรอกจำนวนเจ้าหน้าที่ของเวรนั้นในแต่ละวัน)',
+          month: ' (รายเดือน: กรอกจำนวนเจ้าหน้าที่รวมทั้งเดือนของเวรนั้น)',
+          year: ' (รายปี: กรอกจำนวนเจ้าหน้าที่รวมทั้งปีงบประมาณของเวรนั้น)' }[state.mode];
+    }
+
+    // ---------- พิมพ์ ----------
+    const slashDate = (s) => { const [y, m, d] = s.split('-').map(Number); return `${d}/${m}/${y + 543}`; };
+    // ป้ายชื่อแถวในใบพิมพ์ เช่น 19/10/2569, ต.ค. 2569, ปีงบประมาณ 2569
+    const printLabel = (p) => (state.mode === 'day' ? slashDate(p.key) : periodLabel(p, state.mode));
+    const printOverall = () => {
+      if (state.mode !== 'day') return overallText();
+      return state.from === state.to ? slashDate(state.from) : `${slashDate(state.from)} - ${slashDate(state.to)}`;
+    };
+    // เกณฑ์: < 90 ต่ำกว่าเกณฑ์, 90-110 เหมาะสม, > 110 สูงกว่าเกณฑ์
+    const grade = (v) => (v == null || !isFinite(v) ? null : v < 90 ? ['low', 'ต่ำกว่าเกณฑ์'] : v > 110 ? ['high', 'สูงกว่าเกณฑ์'] : ['ok', 'เหมาะสม']);
+    const gradeTag = (v) => { const g = grade(v); return g ? `<span class="pg ${g[0]}">${g[1]}</span>` : ''; };
+    const pscore = (v) => { const g = grade(v); return g ? `<span class="pv ${g[0]}">${fmt(v)}</span> ${gradeTag(v)}` : '-'; };
+
+    // สร้างใบพิมพ์ใน #printArea (ใช้ร่วมกันทั้งปุ่มพิมพ์และ Export Excel)
+    function buildReport() {
+      if (!state) return false;
+      const f = state.formula;
+      const tot = { rn: 0, staff: 0, total: 0, types: [0, 0, 0, 0, 0] };
+      let body = '';
+      state.periods.forEach((p) => {
+        p.shifts.forEach((sh, si) => {
+          const s = p.staff[sh.shift] || {};
+          const A = workload(sh.types, f);
+          tot.rn += n0(s.rn); tot.staff += n0(s.staff); tot.total += sh.total;
+          sh.types.forEach((t, j) => (tot.types[j] += t));
+          body += `<tr class="${si === 0 ? 'pstart' : ''}">
+            ${si === 0 ? `<td rowspan="3" class="b">${printLabel(p)}</td>` : ''}
+            <td>${SHIFT_NAME[sh.shift]}</td>
+            <td>${n0(s.rn)}</td><td>${n0(s.staff)}</td>
+            <td>${fmtInt(sh.total)}</td>
+            ${sh.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
+            <td>${fmt(A)}</td>
+            <td>${pscore(calc(A, staffB(s, f), f))}</td>
+          </tr>`;
+        });
+      });
+      const A = workload(tot.types, f);
+      const B = staffB(tot, f);
+      const P = calc(A, B, f);
+      const bName = { staff: 'Staff', rn: 'RN', 'rn+staff': 'RN+Staff' }[f.erStaffBase];
+      const blanks = '<td></td>'.repeat(6);
+      const sumRow = (label, value, cls = 'l b') =>
+        `<tr><td colspan="4" class="${cls}">${label}</td><td colspan="2" class="b">${value}</td>${blanks}</tr>`;
+
+      $('printArea').innerHTML = `
+        <table class="ptable" border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse;border:1px solid #000">
+          <colgroup>
+            <col style="width:13%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:8%">
+            <col><col><col><col><col>
+            <col style="width:10%"><col style="width:19%">
+          </colgroup>
+          <thead>
+            <tr>
+              <th colspan="2" class="big">${MODE_HEAD[state.mode]}</th>
+              <th colspan="3">${printOverall()}</th>
+              <th colspan="6" class="big">ER</th>
+              <th rowspan="3" class="big">Productivity</th>
+            </tr>
+            <tr>
+              <th rowspan="2">${MODE_HEAD[state.mode]}</th>
+              <th rowspan="2">เวร</th>
+              <th colspan="2" class="shade">เจ้าหน้าที่</th>
+              <th rowspan="2">จำนวนผู้ป่วย<br>ทั้งหมด</th>
+              <th colspan="5" class="shade">จำแนกประเภทผู้ป่วย ER (ค่าน้ำหนัก)</th>
+              <th rowspan="2">ชม.ความต้องการ<br>การพยาบาล (A)</th>
+            </tr>
+            <tr>
+              <th>RN</th><th>Staff</th>
+              ${f.erWeights.map((w, i) => `<th>${i + 1}<br><small>${w}</small></th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${body}
+            <tr class="b">
+              <td colspan="2" class="l">รวมทั้งหมด</td>
+              <td>${fmtInt(tot.rn)}</td><td>${fmtInt(tot.staff)}</td><td>${fmtInt(tot.total)}</td>
+              ${tot.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
+              <td>${fmt(A)}</td>
+              <td>${pscore(P)}</td>
+            </tr>
+            ${sumRow('จำนวนผู้ป่วย ER รวม', fmtInt(tot.total))}
+            ${sumRow('ชม. ความต้องการพยาบาล (A)', fmt(A))}
+            ${sumRow(`จำนวนเจ้าหน้าที่ (B = ${bName})`, fmtInt(B))}
+            ${sumRow('RN', fmtInt(tot.rn), 'r')}
+            ${sumRow('Staff', fmtInt(tot.staff), 'r')}
+            ${sumRow('ชม. การพยาบาลที่จัดให้', fmt(B * f.hoursPerShift))}
+            <tr>
+              <td colspan="4" class="l b">Productivity (90-110)</td>
+              <td colspan="2" class="b">${grade(P) ? `<span class="pv ${grade(P)[0]}">${fmt(P)}</span>` : '-'}</td>
+              <td colspan="6" class="l b">${gradeTag(P)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="pnote">สูตร: Productivity = A × 100 / (B × ${f.hoursPerShift})
+          &nbsp; A = Σ(จำนวนผู้ป่วยแต่ละประเภท × ค่าน้ำหนัก ${f.erWeights.join(' / ')}), B = จำนวนเจ้าหน้าที่ (${bName})
+          &nbsp;|&nbsp; เวร: ดึก 00:00-07:59 · เช้า 08:00-15:59 · บ่าย 16:00-23:59</div>
+        <div class="pnote">ห้องฉุกเฉิน: ${(state.rooms || []).length ? state.rooms.map((r) => esc(roomLabel(r))).join(', ') : 'ยังไม่ได้ตั้งค่า'}</div>
+        <div class="pnote">เกณฑ์: <span class="pg low">&lt; 90 ต่ำกว่าเกณฑ์</span>
+          <span class="pg ok">90-110 เหมาะสม</span>
+          <span class="pg high">&gt; 110 สูงกว่าเกณฑ์</span></div>`;
+    }
+    $('printBtn').onclick = () => { if (buildReport() !== false) window.print(); };
+    // ชื่อไฟล์ใช้ปี พ.ศ. เช่น 2569-10-19
+    const beDate = (s) => String(Number(s.slice(0, 4)) + 543) + s.slice(4);
+    setupExcelButton($('excelBtn'), buildReport, 'ER', () => `Productivity_ER_${{ day: 'รายวัน', month: 'รายเดือน', year: 'ปีงบ' }[state.mode]}_${state.from === state.to ? beDate(state.from) : `${beDate(state.from)}_ถึง_${beDate(state.to)}`}.xlsx`);
+
+    // ---------- ตั้งค่าห้องฉุกเฉิน ----------
+    const roomLabel = (r) => `${r.name || '-'} (${r.depcode})`;
+    function showRoomInfo() {
+      const rooms = (state && state.rooms) || [];
+      $('roomInfo').innerHTML = rooms.length
+        ? `ห้องฉุกเฉิน: ${rooms.map((r) => `<span class="chip">${esc(roomLabel(r))}</span>`).join(' ')}`
+        : '<span class="room-warn">⚠ ยังไม่ได้ตั้งค่าห้องฉุกเฉิน — ระบบนับเฉพาะผู้ป่วยในห้องที่ตั้งค่าไว้ กรุณากด "🏥 ตั้งค่าห้องฉุกเฉิน" เพื่อเลือกห้อง</span>';
+    }
+
+    let allDeps = [];
+    let selRooms = []; // [{depcode, name}]
+    function renderRoomChips() {
+      $('roomChips').innerHTML = selRooms.length
+        ? selRooms.map((r) => `<span class="chip">${esc(roomLabel(r))} <button type="button" data-del="${esc(r.depcode)}" title="เอาออก">×</button></span>`).join('')
+        : '<span class="saved-hint">ยังไม่ได้เลือกห้อง</span>';
+    }
+    function renderRoomList() {
+      const kw = $('roomSearch').value.trim().toLowerCase();
+      const list = allDeps.filter((d) => !kw || d.depcode.toLowerCase().includes(kw) || d.name.toLowerCase().includes(kw));
+      $('roomList').innerHTML = list.length
+        ? list.map((d) => `<label class="room-item"><input type="checkbox" value="${esc(d.depcode)}" ${selRooms.some((r) => r.depcode === d.depcode) ? 'checked' : ''}>
+            <span class="code">${esc(d.depcode)}</span> ${esc(d.name)}</label>`).join('')
+        : '<div class="loading">ไม่พบห้อง</div>';
+    }
+    $('roomBtn').onclick = async () => {
+      $('roomSearch').value = '';
+      $('roomModal').classList.add('show');
+      $('roomList').innerHTML = '<div class="loading">กำลังโหลด...</div>';
+      try {
+        const [deps, rooms] = await Promise.all([api('/api/departments'), api('/api/er/rooms')]);
+        allDeps = deps;
+        selRooms = rooms;
+        renderRoomChips();
+        renderRoomList();
+      } catch (e) {
+        $('roomList').innerHTML = `<div class="loading" style="color:#b91c1c">${esc(e.message)}</div>`;
+      }
+    };
+    $('roomSearch').oninput = renderRoomList;
+    $('roomList').onchange = (e) => {
+      const cb = e.target;
+      if (cb.type !== 'checkbox') return;
+      if (cb.checked) {
+        const d = allDeps.find((x) => x.depcode === cb.value);
+        if (d && !selRooms.some((r) => r.depcode === d.depcode)) selRooms.push({ depcode: d.depcode, name: d.name });
+      } else {
+        selRooms = selRooms.filter((r) => r.depcode !== cb.value);
+      }
+      renderRoomChips();
+    };
+    $('roomChips').onclick = (e) => {
+      const code = e.target.dataset && e.target.dataset.del;
+      if (code == null) return;
+      selRooms = selRooms.filter((r) => r.depcode !== code);
+      renderRoomChips();
+      renderRoomList();
+    };
+    $('roomCancel').onclick = () => $('roomModal').classList.remove('show');
+    $('roomSave').onclick = async () => {
+      try {
+        await api('/api/er/rooms', { method: 'POST', body: { rooms: selRooms } });
+        $('roomModal').classList.remove('show');
+        load();
+      } catch (e) { alert(e.message); }
+    };
+
+    // ---------- เคลียร์จำนวนเจ้าหน้าที่ (ต้องกดยืนยันก่อน) ----------
+    $('clearBtn').onclick = () => {
+      if (!state) return;
+      $('clearText').textContent = `ต้องการเคลียร์จำนวนเจ้าหน้าที่ ER ${state.mode === 'day' ? 'วันที่ ' : ''}${overallText()} ใช่หรือไม่?`;
+      $('clearModal').classList.add('show');
+      $('clearNo').focus(); // ปุ่มเริ่มต้นคือ "ยกเลิก" กันกด Enter พลาด
+    };
+    $('clearNo').onclick = () => $('clearModal').classList.remove('show');
+    $('clearModal').onclick = (e) => { if (e.target.id === 'clearModal') $('clearModal').classList.remove('show'); };
+    $('clearYes').onclick = async () => {
+      $('clearYes').disabled = true;
+      try {
+        await api('/api/er/staff/clear', { method: 'POST', body: { keys: state.periods.map((p) => p.key) } });
+        state.periods.forEach((p) => (p.staff = {}));
+        render();
+        $('savedHint').textContent = '✔ เคลียร์แล้ว';
+        $('clearModal').classList.remove('show');
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        $('clearYes').disabled = false;
+      }
+    };
+
+    $('saveBtn').onclick = async () => {
+      if (!state) return;
+      try {
+        await api('/api/er/staff', { method: 'POST', body: { items: state.periods.map((p) => ({ key: p.key, staff: p.staff })) } });
+        $('savedHint').textContent = '✔ บันทึกแล้ว';
+      } catch (e) { alert(e.message); }
+    };
+
+    $('loadBtn').onclick = load;
+    $('mode').onchange = () => { showModeFields(); load(); };
+    // ให้ช่องที่แสดงตรงกับ "ดูข้อมูลแบบ" ตั้งแต่เปิดหน้า (กันเบราว์เซอร์จำค่าเดิมไว้ตอนรีเฟรช)
+    showModeFields();
+    window.addEventListener('pageshow', showModeFields);
+    Object.values(MODE_IDS).flat().forEach((id) => ($(id).onchange = load));
+    setupFormulaModal((fm) => { if (state) { state.formula = fm; renderHead(); recalc(); } });
+    load();
+  </script>
+</body>
+</html>
