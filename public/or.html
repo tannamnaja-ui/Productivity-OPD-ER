@@ -18,7 +18,16 @@
     .guide .frac span span:first-child { border-bottom: 1px solid #000; }
     .guide ul { margin: 0; padding-left: 22px; }
     /* รายชื่อที่ไม่มีเวลาเข้า/ออกห้อง */
-    #notimeModal .box { max-width: 1250px; }
+    /* กล่องสูงคงที่ ตารางเลื่อนภายในกล่อง: สกอลบาร์แนวนอนอยู่ท้ายกล่องเสมอ ไม่ต้องเลื่อนลงไปหา */
+    #notimeModal .box { max-width: 1442px; /* 1250px + ข้างละ 1 นิ้ว (96px) */ position: relative; display: flex; flex-direction: column; overflow: hidden; }
+    #notimeModal .table-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+    #notimeModal thead th { position: sticky; top: 0; z-index: 1; background: #f1f5f9; }
+    #notimeModal .actions { flex: none; }
+    #notimeModal h3 { padding-right: 40px; }
+    .xclose { position: absolute; top: 10px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: #64748b; font-size: 22px; line-height: 1; cursor: pointer; }
+    .btn.orange { background: #f97316; color: #fff; border-color: #f97316; }
+    .btn.orange:hover { background: #ea580c; border-color: #ea580c; }
+    .xclose:hover { background: #fee2e2; color: #b91c1c; }
     #notimeModal table { font-size: 13px; }
     #notimeModal td, #notimeModal th { padding: 4px 6px; vertical-align: middle; }
     #notimeModal td.l { text-align: left; }
@@ -28,6 +37,11 @@
     #notimeModal .bad { color: #b91c1c; font-size: 12px; }
     #notimeModal .ref { color: #64748b; font-size: 12px; white-space: nowrap; }
     #notimeModal tr.done td { background: #f0fdf4; }
+    /* ใบพิมพ์ผ่าตัด: แนวนอน 18 คอลัมน์ พิมพ์ A4 แนวนอน */
+    .or-ptable { font-size: 11px; }
+    .or-ptable th, .or-ptable td { padding: 2px 3px; }
+    .or-ptable th.big { font-size: 13px; }
+    @media print { @page { size: A4 landscape; margin: 8mm; } }
   </style>
 </head>
 <body>
@@ -68,7 +82,7 @@
       <span class="saved-hint" id="savedHint"></span>
       <div class="spacer"></div>
       <button class="btn danger" id="clearBtn">🗑 เคลียร์จำนวนเจ้าหน้าที่</button>
-      <button class="btn secondary" id="notimeBtn">⏱ รายชื่อที่ไม่มีเวลาเข้า/ออกห้อง</button>
+      <button class="btn orange" id="notimeBtn">⏱ รายชื่อที่ไม่มีเวลาเข้า/ออกห้อง</button>
       <button class="btn secondary" id="formulaBtn">ตั้งค่าสูตร</button>
       <button class="btn secondary" id="excelBtn">📊 Export Excel</button>
       <button class="btn secondary" id="printBtn">🖨 พิมพ์</button>
@@ -80,7 +94,7 @@
       <div class="table-wrap">
         <table>
           <thead id="thead"></thead>
-          <tbody id="tbody"><tr><td colspan="7" class="loading">เลือกช่วงเวลาแล้วกด "แสดงข้อมูล"</td></tr></tbody>
+          <tbody id="tbody"><tr><td colspan="18" class="loading">เลือกช่วงเวลาแล้วกด "แสดงข้อมูล"</td></tr></tbody>
         </table>
       </div>
       <div class="formula-note" id="formulaNote"></div>
@@ -115,6 +129,7 @@
   <!-- รายชื่อที่ไม่มีเวลาเข้า/ออกห้องผ่าตัด: กรอกแล้วบันทึกลง HOSxP (เฉพาะช่องที่ยังว่าง) -->
   <div class="modal" id="notimeModal">
     <div class="box">
+      <button class="xclose" id="notimeX" title="ปิด" aria-label="ปิด">✕</button>
       <h3>รายชื่อผู้ป่วยที่ไม่มีเวลาเข้า/ออกห้องผ่าตัด <span id="notimeRange" style="font-weight:400;font-size:15px"></span></h3>
       <div class="saved-hint" style="margin-bottom:8px">กรอกวันที่/เวลาที่ยังว่าง แล้วกด "บันทึก" ระบบจะบันทึกลงฐานข้อมูล HOSxP ทันที (บันทึกได้เฉพาะช่องที่ยังว่าง ไม่ทับค่าเดิม และบันทึก Log ทุกครั้ง)<br>
         เวลาเริ่ม-สิ้นสุดผ่าตัด แสดงไว้เพื่ออ้างอิงเท่านั้น</div>
@@ -152,7 +167,7 @@
   </div>
 
   <script src="common.js?v=20"></script>
-  <script src="export.js?v=18"></script>
+  <script src="export.js?v=19"></script>
   <script>
     initTopbar();
 
@@ -232,6 +247,8 @@
     const staffB = (s) => n0(s.nurse);
     // ชม.รวมผู้ป่วย = Σ(จำนวนผู้ป่วยแต่ละประเภท × ชม.ต่อราย)
     const required = (types, f) => types.reduce((a, t, i) => a + t * f.orWeights[i], 0);
+    // ชม.การพยาบาล (ชั่วโมงจริง) ของแต่ละประเภท = นาทีรวมตั้งแต่เข้าห้องถึงออกห้อง (เข้าไม่เกิน 16:00 ออกเกิน 16:30 คิดถึง 16:30) ÷ 60
+    const realHours = (p, i) => (p.mins ? p.mins[i] : 0) / 60;
     // ชม.ปฏิบัติงานจริง = จำนวนพยาบาล × ชม.ทำงานในเวร
     const actual = (s, f) => staffB(s) * f.orHours;
     // Productivity = ชม.รวมผู้ป่วย × 100 / (จำนวนพยาบาล × ชม.)
@@ -240,12 +257,12 @@
     async function load() {
       const { mode, from, to } = current();
       if (!from) return;
-      $('tbody').innerHTML = '<tr><td colspan="7" class="loading">กำลังโหลดข้อมูล...</td></tr>';
+      $('tbody').innerHTML = '<tr><td colspan="18" class="loading">กำลังโหลดข้อมูล...</td></tr>';
       try {
         state = await api(`/api/or?mode=${mode}&from=${from}&to=${to}`);
         render();
       } catch (e) {
-        $('tbody').innerHTML = `<tr><td colspan="7" class="loading" style="color:#b91c1c">${esc(e.message)}</td></tr>`;
+        $('tbody').innerHTML = `<tr><td colspan="18" class="loading" style="color:#b91c1c">${esc(e.message)}</td></tr>`;
       }
     }
 
@@ -253,13 +270,20 @@
       const f = state.formula;
       $('thead').innerHTML = `
         <tr>
-          <th>${MODE_HEAD[state.mode]}</th>
-          <th class="grp-type">ประเภทผู้ป่วย<br><small>(เวลาเข้าห้อง ถึง ออกห้อง × ชม./ราย)</small></th>
-          <th class="grp-staff">พยาบาล (คน)<br><small>× ${f.orHours} ชม.</small></th>
-          <th>จำนวนผู้ป่วย</th>
-          <th class="grp-prod">ชม.รวมผู้ป่วย</th>
-          <th class="grp-prod">ชม.ปฏิบัติงานจริง</th>
-          <th class="grp-prod">Productivity</th>
+          <th rowspan="3">${MODE_HEAD[state.mode]}</th>
+          <th class="grp-type" colspan="13">ประเภทผู้ป่วย <small>— ชม.การพยาบาล = เวลาจริงตั้งแต่เข้าห้อง ถึง ออกห้องผ่าตัด (เข้าไม่เกิน 16:00 ออกเกิน 16:30 คิดถึง 16:30)</small></th>
+          <th class="grp-prod" rowspan="3">ชม.รวมผู้ป่วย<br><small>(ราย × ชม./ราย)</small></th>
+          <th class="grp-staff" rowspan="3">พยาบาล (คน)<br><small>× ${f.orHours} ชม.</small></th>
+          <th class="grp-prod" rowspan="3">ชม.ปฏิบัติ<br>งานจริง</th>
+          <th class="grp-prod" rowspan="3">Productivity</th>
+        </tr>
+        <tr>
+          ${TYPE_NAME.map((n, i) => `<th class="grp-type" colspan="2">ประเภท ${i + 1}<br><small>${n} <span data-w="${i}"></span></small></th>`).join('')}
+          <th class="grp-type" rowspan="2">ไม่มีเวลา<br><small>เข้า/ออกห้อง<br>(ราย)</small></th>
+          <th class="grp-type" colspan="2">รวม</th>
+        </tr>
+        <tr>
+          ${'<th class="grp-type"><small>ราย</small></th><th class="grp-type"><small>ชม.การ<br>พยาบาล</small></th>'.repeat(6)}
         </tr>`;
     }
 
@@ -275,10 +299,10 @@
     }
     // ยอดรวมทุกช่วง
     function totals() {
-      const tot = { nurse: 0, types: [0, 0, 0, 0, 0], noTime: noTimeCount() };
+      const tot = { nurse: 0, types: [0, 0, 0, 0, 0], hours: [0, 0, 0, 0, 0], noTime: noTimeCount() };
       state.periods.forEach((p) => {
         STAFF_KEYS.forEach((k) => (tot[k] += n0(p.staff[k])));
-        p.types.forEach((t, j) => (tot.types[j] += t));
+        p.types.forEach((t, j) => { tot.types[j] += t; tot.hours[j] += realHours(p, j); });
       });
       return tot;
     }
@@ -303,18 +327,19 @@
       showInfo();
       renderHead();
       renderGuide();
-      const span = multi() ? 7 : 6; // ประเภท 1-5 + ไม่มีเวลา (+ รวม)
-      $('tbody').innerHTML = state.periods.map((p, pi) => state.formula.orWeights.map((w, i) => `
-          <tr data-p="${pi}" class="${i === 0 ? 'pstart' : ''}">
-            ${i === 0 ? `<td rowspan="${span}" class="name" style="font-weight:600">${periodLabel(p, state.mode)}</td>` : ''}
-            <td class="name">ประเภท ${i + 1} (${TYPE_NAME[i]}) <small data-w="${i}"></small></td>
-            ${i === 0 ? STAFF_KEYS.map((k) => `<td rowspan="${span}"><input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" data-k="${k}" value="${p.staff[k] ?? ''}" placeholder="0"></td>`).join('') : ''}
-            <td>${fmtInt(p.types[i])}</td>
-            <td data-r="${pi}-${i}"></td>
-            ${i === 0 ? `<td rowspan="${span}" data-h="${pi}"></td><td rowspan="${span}" data-prod="${pi}"></td>` : ''}
-          </tr>`).join('') + `
-          <tr><td class="name">ไม่มีเวลาเข้า/ออกห้อง</td><td>${fmtInt(p.noTime)}</td><td>-</td></tr>` + (multi() ? `
-          <tr class="total sub"><td class="name">รวม</td><td>${fmtInt(countOf(p))}</td><td data-rsum="${pi}"></td></tr>` : '')).join('')
+      // แนวนอน: 1 แถวต่อ 1 ช่วง ประเภท 1-5 อยู่หัวตาราง
+      $('tbody').innerHTML = state.periods.map((p, pi) => `
+          <tr data-p="${pi}">
+            <td class="name" style="font-weight:600">${periodLabel(p, state.mode)}</td>
+            ${p.types.map((t, i) => `<td>${fmtInt(t)}</td><td>${fmt(realHours(p, i))}</td>`).join('')}
+            <td>${fmtInt(p.noTime)}</td>
+            <td style="font-weight:600">${fmtInt(countOf(p))}</td>
+            <td style="font-weight:600">${fmt(sum(p.types.map((t, i) => realHours(p, i))))}</td>
+            <td data-rsum="${pi}"></td>
+            ${STAFF_KEYS.map((k) => `<td><input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" data-k="${k}" value="${p.staff[k] ?? ''}" placeholder="0"></td>`).join('')}
+            <td data-h="${pi}"></td>
+            <td data-prod="${pi}"></td>
+          </tr>`).join('')
         + '<tr class="total" id="totalRow"></tr>';
       $('tbody').querySelectorAll('input').forEach((inp) => (inp.oninput = onInput));
       recalc();
@@ -330,21 +355,21 @@
     function recalc() {
       const f = state.formula;
       const at = (sel) => $('tbody').querySelector(sel);
-      $('tbody').querySelectorAll('[data-w]').forEach((el) => (el.textContent = `× ${f.orWeights[el.dataset.w]}`));
+      $('thead').querySelectorAll('[data-w]').forEach((el) => (el.textContent = `× ${f.orWeights[el.dataset.w]} ชม.`));
       state.periods.forEach((p, pi) => {
         const R = required(p.types, f);
         const H = actual(p.staff, f);
-        p.types.forEach((t, i) => (at(`[data-r="${pi}-${i}"]`).textContent = fmt(t * f.orWeights[i])));
-        if (multi()) at(`[data-rsum="${pi}"]`).textContent = fmt(R);
+        at(`[data-rsum="${pi}"]`).textContent = fmt(R);
         at(`[data-h="${pi}"]`).textContent = fmt(H);
         at(`[data-prod="${pi}"]`).innerHTML = prodBadge(calc(R, H), true);
       });
       const tot = totals();
       const R = required(tot.types, f);
       const H = actual(tot, f);
-      $('totalRow').innerHTML = `<td colspan="2" class="name">รวมทั้งหมด</td>
-        ${STAFF_KEYS.map((k) => `<td>${fmtInt(tot[k])}</td>`).join('')}<td>${fmtInt(countOf(tot))}</td>
-        <td>${fmt(R)}</td><td>${fmt(H)}</td><td>${prodBadge(calc(R, H), true)}</td>`;
+      $('totalRow').innerHTML = `<td class="name">รวมทั้งหมด</td>
+        ${tot.types.map((t, i) => `<td>${fmtInt(t)}</td><td>${fmt(tot.hours[i])}</td>`).join('')}<td>${fmtInt(tot.noTime)}</td><td>${fmtInt(countOf(tot))}</td><td>${fmt(sum(tot.hours))}</td><td>${fmt(R)}</td>
+        ${STAFF_KEYS.map((k) => `<td>${fmtInt(tot[k])}</td>`).join('')}
+        <td>${fmt(H)}</td><td>${prodBadge(calc(R, H), true)}</td>`;
       $('formulaNote').textContent =
         `สูตร: Productivity = ชม.รวมผู้ป่วย × 100 / (จำนวนพยาบาล × ${f.orHours})  โดย ชม.รวมผู้ป่วย = Σ(จำนวนผู้ป่วยประเภท 1-5 × ${f.orWeights.join(' / ')})` +
         { day: ' (กรอกจำนวนพยาบาลที่ขึ้นปฏิบัติงานจริง รวมทุกเวรของวันนั้น)',
@@ -365,79 +390,59 @@
     const gradeTag = (v) => { const g = grade(v); return g ? `<span class="pg ${g[0]}">${g[1]}</span>` : ''; };
     const pscore = (v) => { const g = grade(v); return g ? `<span class="pv ${g[0]}">${fmt(v)}</span> ${gradeTag(v)}` : '-'; };
 
-    // สร้างใบพิมพ์ใน #printArea (ใช้ร่วมกันทั้งปุ่มพิมพ์และ Export Excel)
+    // สร้างใบพิมพ์ใน #printArea (ใช้ร่วมกันทั้งปุ่มพิมพ์และ Export Excel) — แนวนอนเหมือนตารางบนหน้าจอ พิมพ์ A4 แนวนอน
     function buildReport() {
       if (!state) return false;
       const f = state.formula;
-      const span = multi() ? 7 : 6;
-      const body = state.periods.map((p) => {
-        const R = required(p.types, f);
-        const H = actual(p.staff, f);
-        return p.types.map((t, i) => `<tr class="${i === 0 ? 'pstart' : ''}">
-            ${i === 0 ? `<td rowspan="${span}" class="b">${printLabel(p)}</td>` : ''}
-            <td class="l">ประเภท ${i + 1} (${TYPE_NAME[i]}) × ${f.orWeights[i]}</td>
-            ${i === 0 ? STAFF_KEYS.map((k) => `<td rowspan="${span}">${n0(p.staff[k])}</td>`).join('') : ''}
-            <td>${fmtInt(t)}</td>
-            <td>${fmt(t * f.orWeights[i])}</td>
-            ${i === 0 ? `<td rowspan="${span}">${fmt(H)}</td><td rowspan="${span}">${pscore(calc(R, H))}</td>` : ''}
-          </tr>`).join('') + `<tr><td class="l">ไม่มีเวลาเข้า/ออกห้อง</td><td>${fmtInt(p.noTime)}</td><td>-</td></tr>`
-          + (multi() ? `<tr class="b"><td class="l">รวม</td><td>${fmtInt(countOf(p))}</td><td>${fmt(R)}</td></tr>` : '');
-      }).join('');
+      const row = (label, types, hours, noTime, nurse, H, cls = '') => {
+        const R = required(types, f);
+        return `<tr class="${cls}">
+            <td class="b">${label}</td>
+            ${types.map((t, i) => `<td>${fmtInt(t)}</td><td>${fmt(hours[i])}</td>`).join('')}
+            <td>${fmtInt(noTime)}</td>
+            <td class="b">${fmtInt(sum(types) + noTime)}</td><td class="b">${fmt(sum(hours))}</td>
+            <td class="b">${fmt(R)}</td>
+            <td>${fmtInt(nurse)}</td>
+            <td>${fmt(H)}</td>
+            <td>${pscore(calc(R, H))}</td>
+          </tr>`;
+      };
+      const body = state.periods.map((p) =>
+        row(printLabel(p), p.types, p.types.map((t, i) => realHours(p, i)), p.noTime, n0(p.staff.nurse), actual(p.staff, f))).join('');
       const tot = totals();
-      const R = required(tot.types, f);
       const H = actual(tot, f);
-      const P = calc(R, H);
-      const blanks = '<td></td>'.repeat(4);
-      const sumRow = (label, value, cls = 'l b') =>
-        `<tr><td colspan="2" class="${cls}">${label}</td><td class="b">${value}</td>${blanks}</tr>`;
+      // 18 คอลัมน์: วันที่ | ประเภท 1-5 (ราย/ชม.) | ไม่มีเวลา | รวม (ราย/ชม.) | ชม.รวมผู้ป่วย | พยาบาล | ชม.ปฏิบัติ | Productivity
+      const cols = ['8%', ...Array(10).fill('4.3%'), '6%', '4.4%', '5%', '7%', '5.5%', '6.5%', '14.6%'];
 
       $('printArea').innerHTML = `
-        <table class="ptable" border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse;border:1px solid #000">
-          <colgroup>
-            <col style="width:13%"><col style="width:30%"><col style="width:10%"><col style="width:9%">
-            <col style="width:10%"><col style="width:10%"><col style="width:18%">
-          </colgroup>
+        <table class="ptable or-ptable" data-orient="landscape" border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse;border:1px solid #000">
+          <colgroup>${cols.map((w) => `<col style="width:${w}">`).join('')}</colgroup>
           <thead>
+            <tr><th colspan="18" class="big">Productivity ผ่าตัด &nbsp; ${printOverall()}</th></tr>
             <tr>
-              <th class="big">${MODE_HEAD[state.mode]}</th>
-              <th colspan="2">${printOverall()}</th>
-              <th colspan="3" class="big">ผ่าตัด</th>
-              <th rowspan="2" class="big">Productivity</th>
+              <th rowspan="3" class="big">${MODE_HEAD[state.mode]}</th>
+              <th colspan="13" class="shade">ประเภทผู้ป่วย — ชม.การพยาบาล = เวลาจริงตั้งแต่เข้าห้อง ถึง ออกห้องผ่าตัด (เข้าไม่เกิน 16:00 ออกเกิน 16:30 คิดถึง 16:30)</th>
+              <th rowspan="3">ชม.รวม<br>ผู้ป่วย<br><small>(ราย × ชม./ราย)</small></th>
+              <th rowspan="3" class="shade">พยาบาล<br><small>× ${f.orHours}</small></th>
+              <th rowspan="3">ชม.ปฏิบัติ<br>งานจริง</th>
+              <th rowspan="3" class="big">Productivity</th>
             </tr>
             <tr>
-              <th>${MODE_HEAD[state.mode]}</th>
-              <th class="shade">ประเภทผู้ป่วย<br>(เวลาเข้าห้อง ถึง ออกห้อง × ชม./ราย)</th>
-              <th class="shade">พยาบาล<br><small>× ${f.orHours}</small></th>
-              <th>จำนวน<br>ผู้ป่วย</th>
-              <th>ชม.รวม<br>ผู้ป่วย</th>
-              <th>ชม.ปฏิบัติ<br>งานจริง</th>
+              ${TYPE_NAME.map((n, i) => `<th colspan="2" class="shade">ประเภท ${i + 1}<br><small>${n} × ${f.orWeights[i]}</small></th>`).join('')}
+              <th rowspan="2" class="shade">ไม่มีเวลา<br>เข้า/ออก<br>ห้อง (ราย)</th>
+              <th colspan="2" class="shade">รวม</th>
             </tr>
+            <tr>${'<th>ราย</th><th>ชม.การ<br>พยาบาล</th>'.repeat(6)}</tr>
           </thead>
           <tbody>
             ${body}
-            <tr class="b pstart">
-              <td colspan="2" class="l">รวมทั้งหมด</td>
-              ${STAFF_KEYS.map((k) => `<td>${fmtInt(tot[k])}</td>`).join('')}<td>${fmtInt(countOf(tot))}</td>
-              <td>${fmt(R)}</td>
-              <td>${fmt(H)}</td>
-              <td>${pscore(P)}</td>
-            </tr>
-            ${sumRow('จำนวนผู้ป่วยผ่าตัด รวม', fmtInt(countOf(tot)))}
-            ${tot.types.map((t, i) => sumRow(`ประเภท ${i + 1} (${TYPE_NAME[i]})`, fmtInt(t), 'r')).join('')}
-            ${sumRow('ไม่มีเวลาเข้า/ออกห้อง', fmtInt(tot.noTime), 'r')}
-            ${sumRow('ชม.รวมผู้ป่วย', fmt(R))}
-            ${sumRow('จำนวนพยาบาล', fmtInt(staffB(tot)))}
-            ${sumRow('ชม. ปฏิบัติงานจริง', fmt(H))}
-            <tr>
-              <td colspan="2" class="l b">Productivity (90-110)</td>
-              <td class="b">${grade(P) ? `<span class="pv ${grade(P)[0]}">${fmt(P)}</span>` : '-'}</td>
-              <td colspan="4" class="l b">${gradeTag(P)}</td>
-            </tr>
+            ${row('รวมทั้งหมด', tot.types, tot.hours, tot.noTime, staffB(tot), H, 'b pstart')}
           </tbody>
         </table>
         <div class="pnote">สูตร: Productivity = ชม.รวมผู้ป่วย × 100 / (จำนวนพยาบาล × ${f.orHours})
-          &nbsp; ชม.รวมผู้ป่วย = Σ(จำนวนผู้ป่วยประเภท 1-5 × ${f.orWeights.join(' / ')})</div>
-        ${tot.noTime ? `<div class="pnote">หมายเหตุ: มีผู้ป่วย ${fmtInt(tot.noTime)} ราย ไม่มีเวลาเข้า/ออกห้องครบ (หรือเวลาไม่ถูกต้อง) จึงไม่ถูกนำมาคิดชั่วโมง</div>` : ''}
+          &nbsp; ชม.รวมผู้ป่วย = Σ(จำนวนผู้ป่วยประเภท 1-5 × ${f.orWeights.join(' / ')})
+          &nbsp; ชม.การพยาบาล = เวลาจริงตั้งแต่เข้าห้องถึงออกห้องผ่าตัด (แสดงเพื่อข้อมูล)</div>
+        ${tot.noTime ? `<div class="pnote">หมายเหตุ: มีผู้ป่วย ${fmtInt(tot.noTime)} ราย ไม่มีเวลาเข้า/ออกห้องครบ (หรือเวลาไม่ถูกต้อง) จึงจัดประเภทและคิดชั่วโมงไม่ได้</div>` : ''}
         <div class="pnote">เกณฑ์: <span class="pg low">&lt; 90 ต่ำกว่าเกณฑ์</span>
           <span class="pg ok">90-110 เหมาะสม</span>
           <span class="pg high">&gt; 110 สูงกว่าเกณฑ์</span></div>`;
@@ -540,6 +545,7 @@
       $('notimeModal').classList.remove('show');
       if (notimeChanged) load(); // คำนวณใหม่ด้วยเวลาที่บันทึก
     };
+    $('notimeX').onclick = () => $('notimeClose').onclick();
     $('notimeBody').addEventListener('click', async (ev) => {
       const btn = ev.target.closest('[data-save]');
       if (!btn) return;

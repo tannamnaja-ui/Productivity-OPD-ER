@@ -45,7 +45,7 @@ async function buildWorkbook(area, sheetName) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(sheetName, {
     pageSetup: {
-      paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true,
+      paperSize: 9, orientation: table.dataset.orient || 'portrait', // ผ่าตัดใช้ data-orient="landscape" fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true,
       margins: { left: 0.39, right: 0.39, top: 0.39, bottom: 0.39, header: 0.2, footer: 0.2 },
     },
     views: [{ showGridLines: false }],

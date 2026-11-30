@@ -121,7 +121,7 @@ module.exports = function setupOr(app, { auth, audit, db, getConfig, getStore, s
       const s = store();
       const rows = await db.query(getConfig(), SQL, [periods[0].from, periods[periods.length - 1].to]);
       // noTime = รายที่ไม่มีเวลาเข้า/ออกห้อง หรือเวลาไม่ถูกต้อง (จัดประเภทไม่ได้)
-      const result = periods.map((p) => ({ ...p, types: [0, 0, 0, 0, 0], noTime: 0, pending: 0, staff: s.staff.or[p.key] || {} }));
+      const result = periods.map((p) => ({ ...p, types: [0, 0, 0, 0, 0], mins: [0, 0, 0, 0, 0], noTime: 0, pending: 0, staff: s.staff.or[p.key] || {} }));
       for (const r of rows) {
         const d = String(r.vstdate).slice(0, 10);
         const p = result.find((x) => d >= x.from && d <= x.to);
@@ -130,7 +130,7 @@ module.exports = function setupOr(app, { auth, audit, db, getConfig, getStore, s
         if (Number(r.pending)) { p.pending += n; continue; }
         const min = minutesOf(r);
         if (min == null) p.noTime += n;
-        else p.types[typeOfMinutes(min) - 1] += n;
+        else { const t = typeOfMinutes(min) - 1; p.types[t] += n; p.mins[t] += min * n; } // mins = นาทีรวมจริง (เข้าห้อง-ออกห้อง ตัดที่ 16:30)
       }
       res.json({ mode, from, to, periods: result, formula: s.orFormula });
     } catch (e) {
