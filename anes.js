@@ -7,9 +7,9 @@ const FIELD = { rn: 'RN' };
 const SHIFT = { 1: 'เช้า', 2: 'บ่าย', 3: 'ดึก' }; // เช้า 08:00-15:59 บ่าย 16:00-23:59 ดึก 00:00-07:59
 const isShift = (v) => Object.prototype.hasOwnProperty.call(SHIFT, String(v));
 
-// นับรายการผ่าตัดที่มีบันทึกวิสัญญี (operation_anes) หรือมีค่า ASA (operation_anes_detail) ไม่นับที่ยกเลิก (status_id = 9)
+// นับรายการผ่าตัดที่มีบันทึกการให้ยาระงับความรู้สึก (operation_anes) ที่เวลาทำงาน = ในเวลา (operation_time_type_id = 1) ไม่นับที่ยกเลิก (status_id = 9)
 // วันที่และเวรใช้เวลาเริ่มให้ยาระงับความรู้สึก ถ้าไม่มีใช้เวลาเข้าห้องผ่าตัด และเวลานัดผ่าตัดตามลำดับ (shift 0 = ไม่มีเวลา)
-// ASA ใช้ค่าจากบันทึกวิสัญญีก่อน ถ้าไม่มีใช้ physical status ในใบผ่าตัด
+// ประเภท 1-5 ใช้ ASA (สภาพผู้ป่วยก่อนระงับความรู้สึก) ในใบผ่าตัด: 1/1E = 1 ... 5/5E = 5 ถ้าไม่มีใช้ ASA ในบันทึกวิสัญญี
 const SQL = `
   SELECT t.vstdate, t.shift, t.asa, COUNT(*) AS cnt
   FROM (
@@ -21,7 +21,7 @@ const SQL = `
   FROM (
     SELECT COALESCE(n.begin_date, CAST(n.begin_date_time AS DATE), l.enter_date, l.operation_date) AS vstdate,
            COALESCE(n.begin_time, CAST(n.begin_date_time AS TIME), l.enter_time, l.operation_time) AS vsttime,
-           COALESCE(a.name, p.operation_anes_physical_status_name) AS asa
+           COALESCE(p.operation_anes_physical_status_name, a.name) AS asa
     FROM operation_list l
     LEFT JOIN (SELECT operation_id, MIN(anes_id) AS anes_id FROM operation_anes GROUP BY operation_id) f
            ON f.operation_id = l.operation_id
@@ -31,7 +31,7 @@ const SQL = `
     LEFT JOIN operation_anes_physical_status p
            ON p.operation_anes_physical_status_id = l.operation_anes_physical_status_id
     WHERE (l.status_id IS NULL OR l.status_id <> 9)
-      AND (f.anes_id IS NOT NULL OR a.asa_id IS NOT NULL)
+      AND n.operation_time_type_id = 1 -- เวลาทำงาน "ในเวลา" ในบันทึกการให้ยาระงับความรู้สึก
   ) o
   WHERE o.vstdate BETWEEN ? AND ?
   ) t

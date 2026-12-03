@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Productivity ER</title>
   <link rel="stylesheet" href="style.css?v=16">
+  <style>.grp-case { background: #fce7f3; }</style>
 </head>
 <body>
   <div class="topbar er">
@@ -56,7 +57,7 @@
       <div class="table-wrap">
         <table>
           <thead id="thead"></thead>
-          <tbody id="tbody"><tr><td colspan="13" class="loading">เลือกช่วงเวลาแล้วกด "แสดงข้อมูล"</td></tr></tbody>
+          <tbody id="tbody"><tr><td colspan="15" class="loading">เลือกช่วงเวลาแล้วกด "แสดงข้อมูล"</td></tr></tbody>
         </table>
       </div>
       <div class="formula-note" id="formulaNote"></div>
@@ -103,7 +104,7 @@
     </div>
   </div>
 
-  <script src="common.js?v=19"></script>
+  <script src="common.js?v=21"></script>
   <script src="export.js?v=16"></script>
   <script>
     document.body.insertAdjacentHTML('beforeend', formulaModalHtml('er'));
@@ -113,6 +114,22 @@
     const SHIFT_NAME = { 3: 'ดึก', 1: 'เช้า', 2: 'บ่าย' };
     const TYPE_NAME = ['Resuscitation', 'Emergency', 'Urgent', 'Semi-urgent', 'Non-urgent'];
     let state = null;
+    // ช่องเจ้าหน้าที่ (ทศนิยม 2 ตำแหน่ง) และช่องจำนวนเคส CPR / Refer (จำนวนเต็ม) — EMT, CPR, Refer บันทึกไว้ ยังไม่ใช้คำนวณ
+    const STAFF_COLS = [['rn', 'RN/Paramedic'], ['emt', 'EMT'], ['staff', 'Staff']];
+    const CASE_COLS = [['cpr', 'CPR'], ['refer', 'Refer']];
+    const B_NAME = { staff: 'Staff', rn: 'RN/Paramedic', 'rn+staff': 'RN/Paramedic + Staff' };
+    function caseValue(el) {
+      const v = el.value.replace(/[^0-9]/g, '').slice(0, 6);
+      if (el.value !== v) el.value = v;
+      return v === '' ? '' : parseInt(v, 10);
+    }
+    const numInput = (k, v) => `<input class="num" type="text" inputmode="${CASE_COLS.some((c) => c[0] === k) ? 'numeric' : 'decimal'}" maxlength="8" autocomplete="off" data-k="${k}" value="${v ?? ''}" placeholder="0">`;
+    const newTot = () => ({ rn: 0, emt: 0, staff: 0, cpr: 0, refer: 0, total: 0, types: [0, 0, 0, 0, 0] });
+    const addTot = (tot, s, sh) => {
+      [...STAFF_COLS, ...CASE_COLS].forEach(([k]) => (tot[k] += n0(s[k])));
+      tot.total += sh.total;
+      sh.types.forEach((t, j) => (tot.types[j] += t));
+    };
 
     // ---------- ตัวเลือกช่วงเวลา: รายวัน / รายเดือน / รายปี (ปีงบประมาณ) ----------
     const today = todayStr();
@@ -193,12 +210,12 @@
     async function load() {
       const { mode, from, to } = current();
       if (!from) return;
-      $('tbody').innerHTML = '<tr><td colspan="13" class="loading">กำลังโหลดข้อมูล...</td></tr>';
+      $('tbody').innerHTML = '<tr><td colspan="15" class="loading">กำลังโหลดข้อมูล...</td></tr>';
       try {
         state = await api(`/api/er?mode=${mode}&from=${from}&to=${to}`);
         render();
       } catch (e) {
-        $('tbody').innerHTML = `<tr><td colspan="13" class="loading" style="color:#b91c1c">${esc(e.message)}</td></tr>`;
+        $('tbody').innerHTML = `<tr><td colspan="15" class="loading" style="color:#b91c1c">${esc(e.message)}</td></tr>`;
       }
     }
 
@@ -208,15 +225,17 @@
         <tr>
           <th rowspan="2">${MODE_HEAD[state.mode]}</th>
           <th rowspan="2">เวร</th>
-          <th colspan="2" class="grp-staff">เจ้าหน้าที่</th>
+          <th colspan="3" class="grp-staff">เจ้าหน้าที่</th>
           <th rowspan="2">จำนวนผู้ป่วย<br>ทั้งหมด</th>
           <th colspan="5" class="grp-type">จำแนกประเภทผู้ป่วย ER (ค่าน้ำหนัก)</th>
           <th rowspan="2" class="grp-prod">ชม.ความต้องการ<br>การพยาบาล (A)</th>
+          <th colspan="2" class="grp-case">คะแนน Product (เคส)<br><small>รอกำหนดสูตร</small></th>
           <th rowspan="2" class="grp-prod">Productivity</th>
         </tr>
         <tr>
-          <th class="grp-staff">RN</th><th class="grp-staff">Staff</th>
+          ${STAFF_COLS.map(([, n]) => `<th class="grp-staff">${n}</th>`).join('')}
           ${f.erWeights.map((w, i) => `<th class="grp-type" title="${TYPE_NAME[i]}">${i + 1}<br><small>${w}</small></th>`).join('')}
+          ${CASE_COLS.map(([, n]) => `<th class="grp-case">${n}</th>`).join('')}
         </tr>`;
     }
 
@@ -231,11 +250,11 @@
           html += `<tr data-p="${pi}" data-s="${si}" class="${si === 0 ? 'pstart' : ''}">
             ${si === 0 ? `<td rowspan="3" class="name" style="font-weight:600">${periodLabel(p, state.mode)}</td>` : ''}
             <td>${SHIFT_NAME[sh.shift]}</td>
-            <td><input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" data-k="rn" value="${s.rn ?? ''}" placeholder="0"></td>
-            <td><input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" data-k="staff" value="${s.staff ?? ''}" placeholder="0"></td>
+            ${STAFF_COLS.map(([k]) => `<td>${numInput(k, s[k])}</td>`).join('')}
             <td>${fmtInt(sh.total)}</td>
             ${sh.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
             <td class="a-cell"></td>
+            ${CASE_COLS.map(([k]) => `<td>${numInput(k, s[k])}</td>`).join('')}
             <td class="prod-cell"></td>
           </tr>`;
         });
@@ -251,14 +270,15 @@
       const p = state.periods[tr.dataset.p];
       const sh = p.shifts[tr.dataset.s];
       const s = (p.staff[sh.shift] = p.staff[sh.shift] || {});
-      s[e.target.dataset.k] = staffValue(e.target);
+      const k = e.target.dataset.k;
+      s[k] = CASE_COLS.some((c) => c[0] === k) ? caseValue(e.target) : staffValue(e.target);
       $('savedHint').textContent = 'ยังไม่ได้บันทึก';
       recalc();
     }
 
     function recalc() {
       const f = state.formula;
-      const tot = { rn: 0, staff: 0, total: 0, types: [0, 0, 0, 0, 0] };
+      const tot = newTot();
       state.periods.forEach((p, pi) => {
         p.shifts.forEach((sh, si) => {
           const s = p.staff[sh.shift] || {};
@@ -266,19 +286,18 @@
           const tr = document.querySelector(`tr[data-p="${pi}"][data-s="${si}"]`);
           tr.querySelector('.a-cell').textContent = fmt(A);
           tr.querySelector('.prod-cell').innerHTML = prodBadge(calc(A, staffB(s, f), f), true);
-          tot.rn += n0(s.rn); tot.staff += n0(s.staff); tot.total += sh.total;
-          sh.types.forEach((t, j) => (tot.types[j] += t));
+          addTot(tot, s, sh);
         });
       });
       const A = workload(tot.types, f);
       $('totalRow').innerHTML = `<td colspan="2" class="name">รวมทั้งหมด</td>
-        <td>${fmtInt(tot.rn)}</td><td>${fmtInt(tot.staff)}</td><td>${fmtInt(tot.total)}</td>
+        ${STAFF_COLS.map(([k]) => `<td>${fmtInt(tot[k])}</td>`).join('')}<td>${fmtInt(tot.total)}</td>
         ${tot.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
-        <td>${fmt(A)}</td><td>${prodBadge(calc(A, staffB(tot, f), f), true)}</td>`;
-      const bName = { staff: 'Staff', rn: 'RN', 'rn+staff': 'RN + Staff' }[f.erStaffBase];
+        <td>${fmt(A)}</td>${CASE_COLS.map(([k]) => `<td>${fmtInt(tot[k])}</td>`).join('')}<td>${prodBadge(calc(A, staffB(tot, f), f), true)}</td>`;
+      const bName = B_NAME[f.erStaffBase];
       $('formulaNote').textContent =
         `สูตร: Productivity = A × 100 / (B × ${f.hoursPerShift})  โดย A = Σ(จำนวนผู้ป่วยแต่ละประเภท × ค่าน้ำหนัก ` +
-        `${f.erWeights.join(' / ')}), B = จำนวนเจ้าหน้าที่ (${bName}) ของเวรนั้น` +
+        `${f.erWeights.join(' / ')}), B = จำนวนเจ้าหน้าที่ (${bName}) ของเวรนั้น (EMT และเคส CPR / Refer บันทึกไว้ ยังไม่นำมาคิด)` +
         { day: ' (กรอกจำนวนเจ้าหน้าที่ของเวรนั้นในแต่ละวัน)',
           month: ' (รายเดือน: กรอกจำนวนเจ้าหน้าที่รวมทั้งเดือนของเวรนั้น)',
           year: ' (รายปี: กรอกจำนวนเจ้าหน้าที่รวมทั้งปีงบประมาณของเวรนั้น)' }[state.mode];
@@ -301,21 +320,21 @@
     function buildReport() {
       if (!state) return false;
       const f = state.formula;
-      const tot = { rn: 0, staff: 0, total: 0, types: [0, 0, 0, 0, 0] };
+      const tot = newTot();
       let body = '';
       state.periods.forEach((p) => {
         p.shifts.forEach((sh, si) => {
           const s = p.staff[sh.shift] || {};
           const A = workload(sh.types, f);
-          tot.rn += n0(s.rn); tot.staff += n0(s.staff); tot.total += sh.total;
-          sh.types.forEach((t, j) => (tot.types[j] += t));
+          addTot(tot, s, sh);
           body += `<tr class="${si === 0 ? 'pstart' : ''}">
             ${si === 0 ? `<td rowspan="3" class="b">${printLabel(p)}</td>` : ''}
             <td>${SHIFT_NAME[sh.shift]}</td>
-            <td>${n0(s.rn)}</td><td>${n0(s.staff)}</td>
+            ${STAFF_COLS.map(([k]) => `<td>${n0(s[k])}</td>`).join('')}
             <td>${fmtInt(sh.total)}</td>
             ${sh.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
             <td>${fmt(A)}</td>
+            ${CASE_COLS.map(([k]) => `<td>${n0(s[k])}</td>`).join('')}
             <td>${pscore(calc(A, staffB(s, f), f))}</td>
           </tr>`;
         });
@@ -323,62 +342,66 @@
       const A = workload(tot.types, f);
       const B = staffB(tot, f);
       const P = calc(A, B, f);
-      const bName = { staff: 'Staff', rn: 'RN', 'rn+staff': 'RN+Staff' }[f.erStaffBase];
-      const blanks = '<td></td>'.repeat(6);
+      const bName = B_NAME[f.erStaffBase];
+      const blanks = '<td></td>'.repeat(9);
       const sumRow = (label, value, cls = 'l b') =>
         `<tr><td colspan="4" class="${cls}">${label}</td><td colspan="2" class="b">${value}</td>${blanks}</tr>`;
 
       $('printArea').innerHTML = `
         <table class="ptable" border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse;border:1px solid #000">
           <colgroup>
-            <col style="width:13%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:8%">
+            <col style="width:12%"><col style="width:5%"><col style="width:7%"><col style="width:5%"><col style="width:5%"><col style="width:7%">
             <col><col><col><col><col>
-            <col style="width:10%"><col style="width:19%">
+            <col style="width:9%"><col style="width:5.5%"><col style="width:5.5%"><col style="width:16%">
           </colgroup>
           <thead>
             <tr>
               <th colspan="2" class="big">${MODE_HEAD[state.mode]}</th>
-              <th colspan="3">${printOverall()}</th>
-              <th colspan="6" class="big">ER</th>
+              <th colspan="4">${printOverall()}</th>
+              <th colspan="8" class="big">ER</th>
               <th rowspan="3" class="big">Productivity</th>
             </tr>
             <tr>
               <th rowspan="2">${MODE_HEAD[state.mode]}</th>
               <th rowspan="2">เวร</th>
-              <th colspan="2" class="shade">เจ้าหน้าที่</th>
+              <th colspan="3" class="shade">เจ้าหน้าที่</th>
               <th rowspan="2">จำนวนผู้ป่วย<br>ทั้งหมด</th>
               <th colspan="5" class="shade">จำแนกประเภทผู้ป่วย ER (ค่าน้ำหนัก)</th>
               <th rowspan="2">ชม.ความต้องการ<br>การพยาบาล (A)</th>
+              <th colspan="2" class="shade">คะแนน Product<br>(เคส)</th>
             </tr>
             <tr>
-              <th>RN</th><th>Staff</th>
+              ${STAFF_COLS.map(([, n]) => `<th>${n}</th>`).join('')}
               ${f.erWeights.map((w, i) => `<th>${i + 1}<br><small>${w}</small></th>`).join('')}
+              ${CASE_COLS.map(([, n]) => `<th>${n}</th>`).join('')}
             </tr>
           </thead>
           <tbody>
             ${body}
             <tr class="b">
               <td colspan="2" class="l">รวมทั้งหมด</td>
-              <td>${fmtInt(tot.rn)}</td><td>${fmtInt(tot.staff)}</td><td>${fmtInt(tot.total)}</td>
+              ${STAFF_COLS.map(([k]) => `<td>${fmtInt(tot[k])}</td>`).join('')}<td>${fmtInt(tot.total)}</td>
               ${tot.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
               <td>${fmt(A)}</td>
+              ${CASE_COLS.map(([k]) => `<td>${fmtInt(tot[k])}</td>`).join('')}
               <td>${pscore(P)}</td>
             </tr>
             ${sumRow('จำนวนผู้ป่วย ER รวม', fmtInt(tot.total))}
             ${sumRow('ชม. ความต้องการพยาบาล (A)', fmt(A))}
             ${sumRow(`จำนวนเจ้าหน้าที่ (B = ${bName})`, fmtInt(B))}
-            ${sumRow('RN', fmtInt(tot.rn), 'r')}
-            ${sumRow('Staff', fmtInt(tot.staff), 'r')}
+            ${STAFF_COLS.map(([k, n]) => sumRow(n, fmtInt(tot[k]), 'r')).join('')}
             ${sumRow('ชม. การพยาบาลที่จัดให้', fmt(B * f.hoursPerShift))}
+            ${CASE_COLS.map(([k, n]) => sumRow(`คะแนน Product เคส ${n}`, fmtInt(tot[k]))).join('')}
             <tr>
               <td colspan="4" class="l b">Productivity (90-110)</td>
               <td colspan="2" class="b">${grade(P) ? `<span class="pv ${grade(P)[0]}">${fmt(P)}</span>` : '-'}</td>
-              <td colspan="6" class="l b">${gradeTag(P)}</td>
+              <td colspan="9" class="l b">${gradeTag(P)}</td>
             </tr>
           </tbody>
         </table>
         <div class="pnote">สูตร: Productivity = A × 100 / (B × ${f.hoursPerShift})
           &nbsp; A = Σ(จำนวนผู้ป่วยแต่ละประเภท × ค่าน้ำหนัก ${f.erWeights.join(' / ')}), B = จำนวนเจ้าหน้าที่ (${bName})
+          &nbsp; (EMT และเคส CPR / Refer บันทึกไว้ ยังไม่นำมาคิด)
           &nbsp;|&nbsp; เวร: ดึก 00:00-07:59 · เช้า 08:00-15:59 · บ่าย 16:00-23:59</div>
         <div class="pnote">ห้องฉุกเฉิน: ${(state.rooms || []).length ? state.rooms.map((r) => esc(roomLabel(r))).join(', ') : 'ยังไม่ได้ตั้งค่า'}</div>
         <div class="pnote">เกณฑ์: <span class="pg low">&lt; 90 ต่ำกว่าเกณฑ์</span>

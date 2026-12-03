@@ -13,7 +13,7 @@ function typeOfMinutes(min) {
   return i < 0 ? 5 : i + 1;
 }
 
-// นับการผ่าตัดทั้งหมด (operation_list) ไม่นับที่ยกเลิก (status_id = 9)
+// นับการผ่าตัด (operation_list) เฉพาะเวร "ในเวลา" (operation_time_type_id = 1) ไม่นับที่ยกเลิก (status_id = 9)
 // เวลา: เข้าห้องผ่าตัด ถึง ออกห้องผ่าตัด (operation_list.enter_date/enter_time, leave_date/leave_time)
 //   ถ้าไม่มีหรือไม่ถูกต้อง ใช้เวลาเริ่ม/สิ้นสุดใน operation_detail (begin_datetime แรก ถึง end_datetime สุดท้าย) แทน
 // pending = 1 คือยังไม่ได้ผ่าตัดจริง: สถานะไม่ใช่ กำลังผ่าตัด/เสร็จแล้ว/Recovery Room (2,3,4) และไม่มีเวลาเข้าห้องหรือลงมีด
@@ -31,6 +31,7 @@ const SQL = `
                FROM operation_detail GROUP BY operation_id) d
            ON d.operation_id = l.operation_id
     WHERE (l.status_id IS NULL OR l.status_id <> 9)
+      AND l.operation_time_type_id = 1 -- เฉพาะเวร "ในเวลา" (operation_time_type: 1 ในเวลา, 2 นอกเวลา)
   ) o
   WHERE o.vstdate BETWEEN ? AND ?
   GROUP BY o.vstdate, o.ed, o.et, o.ld, o.lt, o.b, o.e, o.pending`;
@@ -285,6 +286,7 @@ const NOTIME_SQL = `
     LEFT JOIN patient p ON p.hn = l.hn
     LEFT JOIN operation_room r ON r.room_id = l.room_id
     WHERE (l.status_id IS NULL OR l.status_id <> 9)
+      AND l.operation_time_type_id = 1 -- เฉพาะเวร "ในเวลา" (operation_time_type: 1 ในเวลา, 2 นอกเวลา)
       AND (l.status_id IN (2, 3, 4) OR l.enter_date IS NOT NULL OR d.inc IS NOT NULL OR l.doctor_incision_time IS NOT NULL)
       AND (l.enter_date IS NULL OR l.enter_time IS NULL OR l.leave_time IS NULL
            OR COALESCE(l.leave_date, l.enter_date) < l.enter_date

@@ -89,7 +89,7 @@ const ACTION_NAME = {
   opd_noprod_save: 'ตั้งค่าห้องที่ไม่คิด Productivity OPD',
 };
 const OPD_FIELD = { rn: 'RN', pn: 'PN/TN', aid: 'AID', gen: 'ทั่วไป' };
-const ER_FIELD = { rn: 'RN', staff: 'Staff' };
+const ER_FIELD = { rn: 'RN/Paramedic', emt: 'EMT', staff: 'Staff', cpr: 'เคส CPR', refer: 'เคส Refer' };
 const ER_SHIFT = { 3: 'ดึก', 1: 'เช้า', 2: 'บ่าย' };
 const v2s = (v) => (v === '' || v == null ? '-' : String(v));
 

@@ -236,9 +236,11 @@
       $('countInfo').innerHTML = `<span class="saved-hint">นับทุกจุดที่บันทึกข้อมูลผู้ป่วย (ห้องละ 1 ครั้งต่อ visit)</span>` + (state.mainOnly
         ? `<span class="room-warn">⚠ มี ${fmtInt(state.mainOnly)} visit ที่ไม่มีข้อมูลจุดที่บันทึกใน HOSxP จึงนับจากห้องที่ส่ง (1 ห้องต่อ visit)</span>` : '');
       const np = state.noProdRooms || [];
+      // ไม่แสดงรายชื่อห้องบนหน้าจอ (กินพื้นที่) แสดงแค่จำนวน กดเพื่อเปิดดูในหน้าต่าง
       $('noProdInfo').innerHTML = np.length
-        ? `ไม่คิด Productivity: ${np.map((r) => `<span class="chip">${esc(roomLabel(r))}</span>`).join(' ')}`
+        ? `<a href="#" id="noProdLink" class="saved-hint" style="text-decoration:underline">🚫 ไม่คิด Productivity ${fmtInt(np.length)} ห้อง (กดเพื่อดู)</a>`
         : '';
+      if (np.length) $('noProdLink').onclick = (e) => { e.preventDefault(); $('noProdBtn').click(); };
       if (!state.departments.length) {
         $('tbody').innerHTML = '<tr><td colspan="7" class="loading">ไม่พบข้อมูลผู้ป่วยในช่วงวันที่เลือก</td></tr>';
       } else {

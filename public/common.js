@@ -119,8 +119,8 @@ const formulaModalHtml = (scope) => `
     <label>จำนวนเจ้าหน้าที่ (B) ของ ER คิดจาก</label>
     <select id="fBase">
       <option value="staff">Staff</option>
-      <option value="rn">RN</option>
-      <option value="rn+staff">RN + Staff</option>
+      <option value="rn">RN/Paramedic</option>
+      <option value="rn+staff">RN/Paramedic + Staff</option>
     </select>
     </div>
     <div class="actions">
