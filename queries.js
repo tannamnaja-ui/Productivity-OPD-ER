@@ -50,7 +50,13 @@ module.exports = {
   //   cpr   = มีบันทึก CPR (er_cpr)                         → นับเป็นเคส CPR ไม่นับใน 5 ระดับ
   //   refer = มีใบส่งต่อ (referout) ที่ไม่ถูกยกเลิก          → นับทั้ง Refer และ 5 ระดับ
   //   ems   = มาโดย First responder / BLS / ILS / ALS (er_nursing_detail.visit_type 3-6) → นับทั้ง EMS และ 5 ระดับ
-  //   ein / eout = เวลาเข้า - ออก ER ใช้คิด Observe (นอน >= 6 ชม.) → นับทั้ง Observe และ 5 ระดับ
+  // การสั่งสังเกตอาการ (opd_observe) ของ visit ห้องฉุกเฉิน: server.js คิดระยะเวลาส่ง → ออก (Observe = >= 6 ชม.)
+  erObserve: (roomCount) => `
+    SELECT b.vn AS vn, b.send_date AS send_date, b.send_time AS send_time, b.leave_date AS leave_date, b.leave_time AS leave_time
+    FROM ovst o
+    JOIN opd_observe b ON b.vn = o.vn
+    WHERE o.vstdate BETWEEN ? AND ?
+      AND o.main_dep IN (${Array(roomCount).fill('?').join(', ')})`,
   erByRooms: (roomCount) => `
     SELECT o.vn AS vn,
            o.vstdate AS vstdate,
@@ -58,9 +64,7 @@ module.exports = {
            MAX(e.er_emergency_type) AS etype,
            MAX(CASE WHEN EXISTS (SELECT 1 FROM er_cpr c WHERE c.vn = o.vn) THEN 1 ELSE 0 END) AS cpr,
            MAX(CASE WHEN EXISTS (SELECT 1 FROM referout r WHERE r.vn = o.vn AND COALESCE(r.cancel_status, 'N') <> 'Y') THEN 1 ELSE 0 END) AS refer,
-           MAX(CASE WHEN EXISTS (SELECT 1 FROM er_nursing_detail n WHERE n.vn = o.vn AND n.visit_type IN ('3', '4', '5', '6')) THEN 1 ELSE 0 END) AS ems,
-           MAX(e.enter_er_time) AS ein,
-           MAX(COALESCE(e.leave_datetime, e.finish_time)) AS eout
+           MAX(CASE WHEN EXISTS (SELECT 1 FROM er_nursing_detail n WHERE n.vn = o.vn AND n.visit_type IN ('3', '4', '5', '6')) THEN 1 ELSE 0 END) AS ems
     FROM ovst o
     LEFT JOIN er_regist e ON e.vn = o.vn
     WHERE o.vstdate BETWEEN ? AND ?

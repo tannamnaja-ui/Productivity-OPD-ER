@@ -18,8 +18,9 @@ const DEFAULT_FORMULA = {
   opdStandard: 0.3, // ค่ามาตรฐาน OPD (ชม./ราย)
   hoursPerShift: 7, // ชั่วโมงทำงานต่อคนต่อเวร
   erWeights: [4.18, 4, 1.14, 0.78, 0.78], // ประเภท 1-5
-  erStaffBase: 'staff', // B ของ ER: 'staff' | 'rn' | 'rn+staff'
-  erCaseWeights: { cpr: 0, refer: 0, observe: 0, ems: 0 }, // ค่าน้ำหนักเคสพิเศษ ER (รอตกลง: ตั้งเป็น 0 ไว้ก่อน)
+  erCaseW: { cpr: 6, refer: 4, ems: 4, observe: 1.2 }, // ค่าน้ำหนักประเภทผู้ป่วย ER เพิ่มเติม (ตกลงกับ ER แล้ว)
+  erStaffHours: { rn: 7, emt: 7, staff: 3.5 }, // ชม.ต่อคนของเจ้าหน้าที่ ER: RN/Paramedic, EMT, PN (key staff = PN)
+  erStaffSet: ['rn', 'emt', 'staff'], // เจ้าหน้าที่ที่นำมาคิด B ของ ER
 };
 
 function readJson(file, def) {
@@ -42,7 +43,11 @@ const KIDNEY_FIELD = { extra: 'Extra', hd: 'HD', capd: 'CAPD', kser: 'K Ser.', e
 function getStore() {
   const s = shared.get();
   s.formula = { ...DEFAULT_FORMULA, ...(s.formula || {}) };
-  s.formula.erCaseWeights = { ...DEFAULT_FORMULA.erCaseWeights, ...(s.formula.erCaseWeights || {}) };
+  s.formula.erCaseW = { ...DEFAULT_FORMULA.erCaseW, ...(s.formula.erCaseW || {}) };
+  s.formula.erStaffHours = { ...DEFAULT_FORMULA.erStaffHours, ...(s.formula.erStaffHours || {}) };
+  if (!Array.isArray(s.formula.erStaffSet)) s.formula.erStaffSet = [...DEFAULT_FORMULA.erStaffSet];
+  delete s.formula.erStaffBase; // แบบเก่า (เลือกได้อย่างเดียว) แทนด้วย erStaffSet
+  delete s.formula.erCaseWeights; // แบบเก่า (ค่าเริ่มต้น 0) แทนด้วย erCaseW
   s.staff = s.staff || {};
   s.staff.opd = s.staff.opd || {};
   s.staff.er = s.staff.er || {};
@@ -99,7 +104,7 @@ const ACTION_NAME = {
 const OPD_FIELD = { rn: 'RN', pn: 'PN/TN', aid: 'AID', gen: 'ทั่วไป' };
 const KIDNEY_KEY = '__kidney'; // staff.opd[key].__kidney = { extra, hd, capd, kser, etc, rn, pn, na, wc }
 const noKidney = (o) => { const c = { ...(o || {}) }; delete c[KIDNEY_KEY]; return c; };
-const ER_FIELD = { rn: 'RN/Paramedic', emt: 'EMT', staff: 'Staff' };
+const ER_FIELD = { rn: 'RN/Paramedic', emt: 'EMT', staff: 'PN' };
 const ER_SHIFT = { 3: 'ดึก', 1: 'เช้า', 2: 'บ่าย' };
 const v2s = (v) => (v === '' || v == null ? '-' : String(v));
 
@@ -211,15 +216,18 @@ app.post('/api/formula', auth, (req, res) => {
   const b = req.body || {};
   const num = (v, d) => (isFinite(parseFloat(v)) ? parseFloat(v) : d);
   const oldF = s.formula;
+  // ค่าน้ำหนัก / ชม. แบบ object: >= 0 ทศนิยม 2 ตำแหน่ง
+  const obj2 = (def, inp, cur) => Object.fromEntries(Object.keys(def).map((k) => [k, Math.max(0, Math.round(num((inp || {})[k], cur[k]) * 100) / 100)]));
   s.formula = {
     opdStandard: num(b.opdStandard, s.formula.opdStandard),
     hoursPerShift: num(b.hoursPerShift, s.formula.hoursPerShift),
     erWeights: [0, 1, 2, 3, 4].map((i) => num((b.erWeights || [])[i], s.formula.erWeights[i])),
-    erStaffBase: ['staff', 'rn', 'rn+staff'].includes(b.erStaffBase) ? b.erStaffBase : s.formula.erStaffBase,
-    erCaseWeights: Object.fromEntries(Object.keys(DEFAULT_FORMULA.erCaseWeights).map((k) => [k, Math.max(0, Math.round(num((b.erCaseWeights || {})[k], s.formula.erCaseWeights[k]) * 100) / 100)])),
+    erCaseW: obj2(DEFAULT_FORMULA.erCaseW, b.erCaseW, s.formula.erCaseW),
+    erStaffHours: obj2(DEFAULT_FORMULA.erStaffHours, b.erStaffHours, s.formula.erStaffHours),
+    erStaffSet: Array.isArray(b.erStaffSet) ? DEFAULT_FORMULA.erStaffSet.filter((k) => b.erStaffSet.includes(k)) : s.formula.erStaffSet,
   };
   saveStore(s);
-  const FN = { opdStandard: 'ค่ามาตรฐาน OPD', hoursPerShift: 'ชั่วโมงทำงานต่อคน', erWeights: 'ค่าน้ำหนัก ER', erStaffBase: 'B ของ ER', erCaseWeights: 'ค่าน้ำหนักเคสพิเศษ ER (CPR/Refer/Observe/EMS)' };
+  const FN = { opdStandard: 'ค่ามาตรฐาน OPD', hoursPerShift: 'ชั่วโมงทำงานต่อคน', erWeights: 'ค่าน้ำหนัก ER', erCaseW: 'ค่าน้ำหนัก ER (CPR/Refer/EMS/Observe)', erStaffHours: 'ชม.ต่อคน ER (RN/Paramedic, EMT, PN)', erStaffSet: 'เจ้าหน้าที่ที่คิด B ของ ER' };
   const changes = Object.keys(FN)
     .filter((k) => JSON.stringify(oldF[k]) !== JSON.stringify(s.formula[k]))
     .map((k) => ({ item: 'สูตร', field: FN[k], from: typeof oldF[k] === 'object' && !Array.isArray(oldF[k]) ? JSON.stringify(oldF[k]) : String(oldF[k]), to: typeof s.formula[k] === 'object' && !Array.isArray(s.formula[k]) ? JSON.stringify(s.formula[k]) : String(s.formula[k]) }));
@@ -400,6 +408,13 @@ app.get('/api/er', auth, async (req, res) => {
     const rooms = s.erRooms.map((r) => r.depcode);
     // นับเฉพาะผู้ป่วยในห้องฉุกเฉินที่ตั้งค่าไว้เท่านั้น (ยังไม่ตั้งค่าห้อง = ไม่นับ)
     const rows = rooms.length ? await db.query(getConfig(), Q.erByRooms(rooms.length), [from, to, ...rooms]) : [];
+    // Observe = มีการสั่งสังเกตอาการ และสังเกตอาการ (เวลาส่ง → เวลาออก) >= 6 ชม.
+    const obsRows = rooms.length ? await db.query(getConfig(), Q.erObserve(rooms.length), [from, to, ...rooms]).catch(() => []) : [];
+    const pad = (n) => String(n).padStart(2, '0');
+    const dPart = (v) => (v instanceof Date ? `${v.getFullYear()}-${pad(v.getMonth() + 1)}-${pad(v.getDate())}` : String(v || '').slice(0, 10));
+    const tPart = (v) => (v instanceof Date ? `${pad(v.getHours())}:${pad(v.getMinutes())}:${pad(v.getSeconds())}` : String(v || '').slice(0, 8));
+    const at = (d, t) => (d && t ? new Date(`${dPart(d)}T${tPart(t)}`).getTime() : NaN);
+    const observed = new Set(obsRows.filter((o) => at(o.leave_date, o.leave_time) - at(o.send_date, o.send_time) >= 6 * 3600 * 1000).map((o) => String(o.vn)));
     const result = periods.map((p) => ({
       key: p.key,
       from: p.from,
@@ -414,8 +429,6 @@ app.get('/api/er', auth, async (req, res) => {
       const sh = p.shifts.find((x) => x.shift === Number(r.shift));
       sh.total += 1;
       const cpr = Number(r.cpr) === 1;
-      const ms = (v) => (v == null ? NaN : v instanceof Date ? v.getTime() : new Date(String(v).replace(' ', 'T')).getTime());
-      const stay = ms(r.eout) - ms(r.ein);
       if (cpr) sh.cases.cpr += 1; // CPR: นับเป็นเคส CPR อย่างเดียว ไม่นับใน 5 ระดับ
       else {
         const t = parseInt(r.etype, 10);
@@ -423,7 +436,7 @@ app.get('/api/er', auth, async (req, res) => {
       }
       if (Number(r.refer) === 1) sh.cases.refer += 1; // นับทั้ง Refer และ 5 ระดับ
       if (Number(r.ems) === 1) sh.cases.ems += 1; // นับทั้ง EMS และ 5 ระดับ
-      if (stay >= 6 * 3600 * 1000) sh.cases.observe += 1; // นอน >= 6 ชม. นับทั้ง Observe และ 5 ระดับ
+      if (observed.has(String(r.vn))) sh.cases.observe += 1; // สั่งสังเกตอาการ >= 6 ชม. นับทั้ง Observe และ 5 ระดับ
     }
     res.json({ mode, from: from0, to: to0, periods: result, formula: s.formula, rooms: s.erRooms });
   } catch (e) {

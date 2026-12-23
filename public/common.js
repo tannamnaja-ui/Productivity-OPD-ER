@@ -69,6 +69,8 @@ async function initTopbar() {
 }
 
 // หน้าต่างตั้งค่าสูตร (ใช้ใน OPD และ ER)
+const ER_CASE_KEYS = ['cpr', 'refer', 'ems', 'observe'];
+const ER_STAFF_KEYS = ['rn', 'emt', 'staff']; // staff = PN
 function setupFormulaModal(onSaved) {
   const modal = document.getElementById('formulaModal');
   const f = (id) => document.getElementById(id);
@@ -77,8 +79,11 @@ function setupFormulaModal(onSaved) {
     f('fOpd').value = fm.opdStandard;
     f('fHours').value = fm.hoursPerShift;
     fm.erWeights.forEach((w, i) => (f('fW' + (i + 1)).value = w));
-    if (f('fCcpr')) ['cpr', 'refer', 'observe', 'ems'].forEach((k) => (f('fC' + k).value = (fm.erCaseWeights || {})[k] ?? 0));
-    f('fBase').value = fm.erStaffBase;
+    ER_CASE_KEYS.forEach((k) => (f('fC' + k).value = (fm.erCaseW || {})[k] ?? 0));
+    ER_STAFF_KEYS.forEach((k) => {
+      f('fH' + k).value = (fm.erStaffHours || {})[k] ?? 0;
+      f('fS' + k).checked = (fm.erStaffSet || []).includes(k);
+    });
     modal.classList.add('show');
   };
   f('fCancel').onclick = () => modal.classList.remove('show');
@@ -89,8 +94,9 @@ function setupFormulaModal(onSaved) {
         opdStandard: f('fOpd').value,
         hoursPerShift: f('fHours').value,
         erWeights: [1, 2, 3, 4, 5].map((i) => f('fW' + i).value),
-        erStaffBase: f('fBase').value,
-        ...(f('fCcpr') ? { erCaseWeights: Object.fromEntries(['cpr', 'refer', 'observe', 'ems'].map((k) => [k, f('fC' + k).value])) } : {}),
+        erCaseW: Object.fromEntries(ER_CASE_KEYS.map((k) => [k, f('fC' + k).value])),
+        erStaffHours: Object.fromEntries(ER_STAFF_KEYS.map((k) => [k, f('fH' + k).value])),
+        erStaffSet: ER_STAFF_KEYS.filter((k) => f('fS' + k).checked),
       },
     });
     modal.classList.remove('show');
@@ -107,9 +113,17 @@ const formulaModalHtml = (scope) => `
     <label>ค่ามาตรฐาน OPD (ชม./ราย)</label>
     <input id="fOpd" type="number" step="0.01">
     </div>
+    <div ${scope === 'opd' ? '' : 'hidden'}>
     <label>ชั่วโมงทำงานต่อคน (ชม.)</label>
     <input id="fHours" type="number" step="0.5">
+    </div>
     <div ${scope === 'er' ? '' : 'hidden'}>
+    <label>ชั่วโมงทำงานต่อคน แยกตามเจ้าหน้าที่ (ชม.)</label>
+    <div class="row">
+      <div><small>RN/Paramedic</small><input id="fHrn" type="number" step="0.01" min="0"></div>
+      <div><small>EMT</small><input id="fHemt" type="number" step="0.01" min="0"></div>
+      <div><small>PN</small><input id="fHstaff" type="number" step="0.01" min="0"></div>
+    </div>
     <label>ค่าน้ำหนักประเภทผู้ป่วย ER (ชม./ราย)</label>
     <div class="row">
       <div><small>1 Resus.</small><input id="fW1" type="number" step="0.01"></div>
@@ -118,19 +132,19 @@ const formulaModalHtml = (scope) => `
       <div><small>4 Semi</small><input id="fW4" type="number" step="0.01"></div>
       <div><small>5 Non</small><input id="fW5" type="number" step="0.01"></div>
     </div>
-    <label>ค่าน้ำหนักเคสพิเศษ ER (ชม./ราย) <small style="font-weight:400">ค่าเริ่มต้น 0</small></label>
-    <div class="row">
+    <div class="row" style="margin-top:6px">
       <div><small>CPR</small><input id="fCcpr" type="number" step="0.01" min="0"></div>
       <div><small>Refer</small><input id="fCrefer" type="number" step="0.01" min="0"></div>
-      <div><small>Observe</small><input id="fCobserve" type="number" step="0.01" min="0"></div>
       <div><small>EMS</small><input id="fCems" type="number" step="0.01" min="0"></div>
+      <div><small>Observe</small><input id="fCobserve" type="number" step="0.01" min="0"></div>
+      <div></div>
     </div>
-    <label>จำนวนเจ้าหน้าที่ (B) ของ ER คิดจาก</label>
-    <select id="fBase">
-      <option value="staff">Staff</option>
-      <option value="rn">RN/Paramedic</option>
-      <option value="rn+staff">RN/Paramedic + Staff</option>
-    </select>
+    <label>จำนวนเจ้าหน้าที่ (B) ของ ER คิดจาก <small style="font-weight:400">(เลือกได้หลายประเภท)</small></label>
+    <div class="chkrow" style="display:flex;gap:22px;padding:6px 2px">
+      <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" id="fSrn" style="width:auto;margin:0"> RN/Paramedic</label>
+      <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" id="fSemt" style="width:auto;margin:0"> EMT</label>
+      <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" id="fSstaff" style="width:auto;margin:0"> PN</label>
+    </div>
     </div>
     <div class="actions">
       <button class="btn secondary" id="fCancel">ยกเลิก</button>

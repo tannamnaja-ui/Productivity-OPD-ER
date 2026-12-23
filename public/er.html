@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Productivity ER</title>
   <link rel="stylesheet" href="style.css?v=16">
-  <style>.grp-case { background: #fce7f3; }</style>
 </head>
 <body>
   <div class="topbar er">
@@ -104,7 +103,7 @@
     </div>
   </div>
 
-  <script src="common.js?v=22"></script>
+  <script src="common.js?v=23"></script>
   <script src="export.js?v=16"></script>
   <script>
     document.body.insertAdjacentHTML('beforeend', formulaModalHtml('er'));
@@ -114,13 +113,16 @@
     const SHIFT_NAME = { 3: 'ดึก', 1: 'เช้า', 2: 'บ่าย' };
     const TYPE_NAME = ['Resuscitation', 'Emergency', 'Urgent', 'Semi-urgent', 'Non-urgent'];
     let state = null;
-    // ช่องเจ้าหน้าที่ (ทศนิยม 2 ตำแหน่ง) — EMT บันทึกไว้ ยังไม่ใช้คำนวณ
-    const STAFF_COLS = [['rn', 'RN/Paramedic'], ['emt', 'EMT'], ['staff', 'Staff']];
-    // เคสพิเศษ (นับจาก HOSxP อัตโนมัติ): CPR ไม่นับใน 5 ระดับ / Refer, Observe (นอน >= 6 ชม.), EMS นับทั้งเคสพิเศษและ 5 ระดับ
-    const CASE_COLS = [['cpr', 'CPR'], ['refer', 'Refer'], ['observe', 'Observe'], ['ems', 'EMS']];
-    const CASE_TIP = { cpr: 'มีบันทึก CPR (ไม่นับใน 5 ระดับ)', refer: 'มีใบส่งต่อที่ไม่ยกเลิก (นับใน 5 ระดับด้วย)', observe: 'อยู่ ER ตั้งแต่ 6 ชม. ขึ้นไป (นับใน 5 ระดับด้วย)', ems: 'มาโดย First responder / BLS / ILS / ALS (นับใน 5 ระดับด้วย)' };
-    const cw = (f, k) => n0((f.erCaseWeights || {})[k]);
-    const B_NAME = { staff: 'Staff', rn: 'RN/Paramedic', 'rn+staff': 'RN/Paramedic + Staff' };
+    // ช่องเจ้าหน้าที่ (ทศนิยม 2 ตำแหน่ง) — key staff = PN (ใช้ key เดิมเพื่อคงข้อมูลที่บันทึกไว้)
+    const STAFF_COLS = [['rn', 'RN/Paramedic'], ['emt', 'EMT'], ['staff', 'PN']];
+    // ประเภทผู้ป่วย ER เพิ่มเติม (นับจาก HOSxP อัตโนมัติ): CPR ไม่นับใน 5 ระดับ / Refer, EMS, Observe นับใน 5 ระดับด้วย
+    const CASE_COLS = [['cpr', 'CPR'], ['refer', 'Refer'], ['ems', 'EMS'], ['observe', 'Observe']];
+    const CASE_TIP = { cpr: 'มีการลง CPR ในห้องฉุกเฉิน (ไม่นับใน 5 ระดับ)', refer: 'มีการส่งตัว (Refer) ที่ไม่ยกเลิก (นับใน 5 ระดับด้วย)', ems: 'ประเภทการมา First responder / BLS / ILS / ALS (นับใน 5 ระดับด้วย)', observe: 'สั่งสังเกตอาการ และสังเกตอาการ 6 ชม. ขึ้นไป (นับใน 5 ระดับด้วย)' };
+    const cw = (f, k) => n0((f.erCaseW || {})[k]);
+    const staffHrs = (f, k) => n0((f.erStaffHours || {})[k]);
+    const staffSet = (f) => STAFF_COLS.filter(([k]) => (f.erStaffSet || []).includes(k));
+    // ข้อความ B เช่น RN/Paramedic × 7 + EMT × 7 + PN × 3.5
+    const bText = (f) => staffSet(f).map(([k, n]) => `${n} × ${staffHrs(f, k)}`).join(' + ') || '-';
     const numInput = (k, v) => `<input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" data-k="${k}" value="${v ?? ''}" placeholder="0">`;
     const newTot = () => ({ rn: 0, emt: 0, staff: 0, total: 0, types: [0, 0, 0, 0, 0], cases: { cpr: 0, refer: 0, observe: 0, ems: 0 } });
     const casesOf = (sh) => sh.cases || { cpr: 0, refer: 0, observe: 0, ems: 0 };
@@ -197,16 +199,13 @@
       return st.from === st.to ? one(st.from) : `${one(st.from)} ถึง ${one(st.to)}`;
     }
 
-    function staffB(s, f) {
-      if (f.erStaffBase === 'rn') return n0(s.rn);
-      if (f.erStaffBase === 'rn+staff') return n0(s.rn) + n0(s.staff);
-      return n0(s.staff);
-    }
+    // B = ชม.การพยาบาลที่จัดให้ = Σ(จำนวนเจ้าหน้าที่แต่ละประเภท × ชม.ต่อคน) เฉพาะประเภทที่เลือกในตั้งค่าสูตร
+    const staffB = (s, f) => staffSet(f).reduce((a, [k]) => a + n0(s[k]) * staffHrs(f, k), 0);
     // A = Σ(จำนวนผู้ป่วยแต่ละประเภท × ค่าน้ำหนัก)
-    // + เคสพิเศษ × ค่าน้ำหนัก (ตั้งในหน้าตั้งค่าสูตร ค่าเริ่มต้น 0)
+    // + Σ(CPR / Refer / EMS / Observe × ค่าน้ำหนัก)
     const workload = (types, f, cases = {}) => types.reduce((sum, t, i) => sum + t * f.erWeights[i], 0) + CASE_COLS.reduce((a, [k]) => a + n0(cases[k]) * cw(f, k), 0);
-    // Productivity = A × 100 / (B × ชม.)
-    const calc = (A, B, f) => (B ? (A * 100) / (B * f.hoursPerShift) : null);
+    // Productivity = A × 100 / B
+    const calc = (A, B) => (B ? (A * 100) / B : null);
 
     async function load() {
       const { mode, from, to } = current();
@@ -228,15 +227,14 @@
           <th rowspan="2">เวร</th>
           <th colspan="3" class="grp-staff">เจ้าหน้าที่</th>
           <th rowspan="2">จำนวนผู้ป่วย<br>ทั้งหมด</th>
-          <th colspan="5" class="grp-type">จำแนกประเภทผู้ป่วย ER (ค่าน้ำหนัก)</th>
+          <th colspan="9" class="grp-type">จำแนกประเภทผู้ป่วย ER (ค่าน้ำหนัก)</th>
           <th rowspan="2" class="grp-prod">ชม.ความต้องการ<br>การพยาบาล (A)</th>
-          <th colspan="4" class="grp-case">เคสพิเศษ (ค่าน้ำหนัก)<br><small>นับจาก HOSxP</small></th>
           <th rowspan="2" class="grp-prod">Productivity</th>
         </tr>
         <tr>
-          ${STAFF_COLS.map(([, n]) => `<th class="grp-staff">${n}</th>`).join('')}
+          ${STAFF_COLS.map(([k, n]) => `<th class="grp-staff">${n}<br><small>× ${staffHrs(f, k)}</small></th>`).join('')}
           ${f.erWeights.map((w, i) => `<th class="grp-type" title="${TYPE_NAME[i]}">${i + 1}<br><small>${w}</small></th>`).join('')}
-          ${CASE_COLS.map(([k, n]) => `<th class="grp-case" title="${CASE_TIP[k]}">${n}<br><small>${cw(f, k)}</small></th>`).join('')}
+          ${CASE_COLS.map(([k, n]) => `<th class="grp-type" title="${CASE_TIP[k]}">${n}<br><small>${cw(f, k)}</small></th>`).join('')}
         </tr>`;
     }
 
@@ -254,8 +252,8 @@
             ${STAFF_COLS.map(([k]) => `<td>${numInput(k, s[k])}</td>`).join('')}
             <td>${fmtInt(sh.total)}</td>
             ${sh.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
-            <td class="a-cell"></td>
             ${CASE_COLS.map(([k]) => `<td>${fmtInt(casesOf(sh)[k])}</td>`).join('')}
+            <td class="a-cell"></td>
             <td class="prod-cell"></td>
           </tr>`;
         });
@@ -285,7 +283,7 @@
           const A = workload(sh.types, f, casesOf(sh));
           const tr = document.querySelector(`tr[data-p="${pi}"][data-s="${si}"]`);
           tr.querySelector('.a-cell').textContent = fmt(A);
-          tr.querySelector('.prod-cell').innerHTML = prodBadge(calc(A, staffB(s, f), f), true);
+          tr.querySelector('.prod-cell').innerHTML = prodBadge(calc(A, staffB(s, f)), true);
           addTot(tot, s, sh);
         });
       });
@@ -293,11 +291,11 @@
       $('totalRow').innerHTML = `<td colspan="2" class="name">รวมทั้งหมด</td>
         ${STAFF_COLS.map(([k]) => `<td>${fmtInt(tot[k])}</td>`).join('')}<td>${fmtInt(tot.total)}</td>
         ${tot.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
-        <td>${fmt(A)}</td>${CASE_COLS.map(([k]) => `<td>${fmtInt(tot.cases[k])}</td>`).join('')}<td>${prodBadge(calc(A, staffB(tot, f), f), true)}</td>`;
-      const bName = B_NAME[f.erStaffBase];
+        ${CASE_COLS.map(([k]) => `<td>${fmtInt(tot.cases[k])}</td>`).join('')}<td>${fmt(A)}</td><td>${prodBadge(calc(A, staffB(tot, f)), true)}</td>`;
       $('formulaNote').textContent =
-        `สูตร: Productivity = A × 100 / (B × ${f.hoursPerShift})  โดย A = Σ(จำนวนผู้ป่วยแต่ละประเภท × ค่าน้ำหนัก ` +
-        `${f.erWeights.join(' / ')}) + Σ(เคสพิเศษ × ค่าน้ำหนัก CPR ${cw(f, 'cpr')} / Refer ${cw(f, 'refer')} / Observe ${cw(f, 'observe')} / EMS ${cw(f, 'ems')}), B = จำนวนเจ้าหน้าที่ (${bName}) ของเวรนั้น · เคส CPR ไม่นับใน 5 ระดับ, Refer / Observe (≥ 6 ชม.) / EMS นับใน 5 ระดับด้วย · EMT บันทึกไว้ ยังไม่นำมาคิด` +
+        `สูตร: Productivity = A × 100 / B  โดย A = Σ(จำนวนผู้ป่วยแต่ละประเภท × ค่าน้ำหนัก 1-5: ${f.erWeights.join(' / ')}, ` +
+        `CPR ${cw(f, 'cpr')} / Refer ${cw(f, 'refer')} / EMS ${cw(f, 'ems')} / Observe ${cw(f, 'observe')}), B = ชม.การพยาบาลที่จัดให้ = ${bText(f)} · ` +
+        `CPR ไม่นับใน 5 ระดับ, Refer / EMS / Observe (สั่งสังเกตอาการ ≥ 6 ชม.) นับใน 5 ระดับด้วย` +
         { day: ' (กรอกจำนวนเจ้าหน้าที่ของเวรนั้นในแต่ละวัน)',
           month: ' (รายเดือน: กรอกจำนวนเจ้าหน้าที่รวมทั้งเดือนของเวรนั้น)',
           year: ' (รายปี: กรอกจำนวนเจ้าหน้าที่รวมทั้งปีงบประมาณของเวรนั้น)' }[state.mode];
@@ -333,16 +331,15 @@
             ${STAFF_COLS.map(([k]) => `<td>${n0(s[k])}</td>`).join('')}
             <td>${fmtInt(sh.total)}</td>
             ${sh.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
-            <td>${fmt(A)}</td>
             ${CASE_COLS.map(([k]) => `<td>${fmtInt(casesOf(sh)[k])}</td>`).join('')}
-            <td>${pscore(calc(A, staffB(s, f), f))}</td>
+            <td>${fmt(A)}</td>
+            <td>${pscore(calc(A, staffB(s, f)))}</td>
           </tr>`;
         });
       });
       const A = workload(tot.types, f, tot.cases);
       const B = staffB(tot, f);
-      const P = calc(A, B, f);
-      const bName = B_NAME[f.erStaffBase];
+      const P = calc(A, B);
       const blanks = '<td></td>'.repeat(11);
       const sumRow = (label, value, cls = 'l b') =>
         `<tr><td colspan="4" class="${cls}">${label}</td><td colspan="2" class="b">${value}</td>${blanks}</tr>`;
@@ -350,9 +347,9 @@
       $('printArea').innerHTML = `
         <table class="ptable" border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse;border:1px solid #000">
           <colgroup>
-            <col style="width:12%"><col style="width:5%"><col style="width:7%"><col style="width:5%"><col style="width:5%"><col style="width:7%">
-            <col><col><col><col><col>
-            <col style="width:8%"><col style="width:4.5%"><col style="width:4.5%"><col style="width:5%"><col style="width:4.5%"><col style="width:14%">
+            <col style="width:11%"><col style="width:5%"><col style="width:7%"><col style="width:5%"><col style="width:5%"><col style="width:7%">
+            <col><col><col><col><col><col><col><col><col>
+            <col style="width:8%"><col style="width:14%">
           </colgroup>
           <thead>
             <tr>
@@ -366,12 +363,11 @@
               <th rowspan="2">เวร</th>
               <th colspan="3" class="shade">เจ้าหน้าที่</th>
               <th rowspan="2">จำนวนผู้ป่วย<br>ทั้งหมด</th>
-              <th colspan="5" class="shade">จำแนกประเภทผู้ป่วย ER (ค่าน้ำหนัก)</th>
+              <th colspan="9" class="shade">จำแนกประเภทผู้ป่วย ER (ค่าน้ำหนัก)</th>
               <th rowspan="2">ชม.ความต้องการ<br>การพยาบาล (A)</th>
-              <th colspan="4" class="shade">เคสพิเศษ<br>(ค่าน้ำหนัก)</th>
             </tr>
             <tr>
-              ${STAFF_COLS.map(([, n]) => `<th>${n}</th>`).join('')}
+              ${STAFF_COLS.map(([k, n]) => `<th>${n}<br><small>× ${staffHrs(f, k)}</small></th>`).join('')}
               ${f.erWeights.map((w, i) => `<th>${i + 1}<br><small>${w}</small></th>`).join('')}
               ${CASE_COLS.map(([k, n]) => `<th>${n}<br><small>${cw(f, k)}</small></th>`).join('')}
             </tr>
@@ -382,15 +378,14 @@
               <td colspan="2" class="l">รวมทั้งหมด</td>
               ${STAFF_COLS.map(([k]) => `<td>${fmtInt(tot[k])}</td>`).join('')}<td>${fmtInt(tot.total)}</td>
               ${tot.types.map((t) => `<td>${fmtInt(t)}</td>`).join('')}
-              <td>${fmt(A)}</td>
               ${CASE_COLS.map(([k]) => `<td>${fmtInt(tot.cases[k])}</td>`).join('')}
+              <td>${fmt(A)}</td>
               <td>${pscore(P)}</td>
             </tr>
             ${sumRow('จำนวนผู้ป่วย ER รวม', fmtInt(tot.total))}
             ${sumRow('ชม. ความต้องการพยาบาล (A)', fmt(A))}
-            ${sumRow(`จำนวนเจ้าหน้าที่ (B = ${bName})`, fmtInt(B))}
-            ${STAFF_COLS.map(([k, n]) => sumRow(n, fmtInt(tot[k]), 'r')).join('')}
-            ${sumRow('ชม. การพยาบาลที่จัดให้', fmt(B * f.hoursPerShift))}
+            ${STAFF_COLS.map(([k, n]) => sumRow(`จำนวน ${n} (× ${staffHrs(f, k)} ชม.)`, fmtInt(tot[k]), 'r')).join('')}
+            ${sumRow(`ชม. การพยาบาลที่จัดให้ (B = ${bText(f)})`, fmt(B))}
             ${CASE_COLS.map(([k, n]) => sumRow(`เคส ${n}`, fmtInt(tot.cases[k]))).join('')}
             <tr>
               <td colspan="4" class="l b">Productivity (90-110)</td>
@@ -399,10 +394,10 @@
             </tr>
           </tbody>
         </table>
-        <div class="pnote">สูตร: Productivity = A × 100 / (B × ${f.hoursPerShift})
-          &nbsp; A = Σ(จำนวนผู้ป่วยแต่ละประเภท × ค่าน้ำหนัก ${f.erWeights.join(' / ')}), B = จำนวนเจ้าหน้าที่ (${bName})
-          + Σ(เคสพิเศษ × ค่าน้ำหนัก CPR ${cw(f, 'cpr')} / Refer ${cw(f, 'refer')} / Observe ${cw(f, 'observe')} / EMS ${cw(f, 'ems')})
-          &nbsp; (CPR ไม่นับใน 5 ระดับ; Refer / Observe ≥ 6 ชม. / EMS นับใน 5 ระดับด้วย; EMT ยังไม่นำมาคิด)
+        <div class="pnote">สูตร: Productivity = A × 100 / B
+          &nbsp; A = Σ(จำนวนผู้ป่วยแต่ละประเภท × ค่าน้ำหนัก 1-5: ${f.erWeights.join(' / ')}, CPR ${cw(f, 'cpr')} / Refer ${cw(f, 'refer')} / EMS ${cw(f, 'ems')} / Observe ${cw(f, 'observe')})
+          &nbsp; B = ชม.การพยาบาลที่จัดให้ = ${bText(f)}
+          &nbsp; (CPR ไม่นับใน 5 ระดับ; Refer / EMS / Observe สั่งสังเกตอาการ ≥ 6 ชม. นับใน 5 ระดับด้วย)
           &nbsp;|&nbsp; เวร: ดึก 00:00-07:59 · เช้า 08:00-15:59 · บ่าย 16:00-23:59</div>
         <div class="pnote">ห้องฉุกเฉิน: ${(state.rooms || []).length ? state.rooms.map((r) => esc(roomLabel(r))).join(', ') : 'ยังไม่ได้ตั้งค่า'}</div>
         <div class="pnote">เกณฑ์: <span class="pg low">&lt; 90 ต่ำกว่าเกณฑ์</span>
