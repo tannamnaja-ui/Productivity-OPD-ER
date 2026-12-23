@@ -46,19 +46,26 @@ module.exports = {
 
   // ER แบบกำหนดห้องฉุกเฉิน: นับเฉพาะผู้ป่วยที่ ovst.main_dep อยู่ในห้องที่เลือก
   // roomCount = จำนวนห้อง (สร้าง ? ตามจำนวน) พารามิเตอร์: [from, to, ...rooms]
+  // คืน 1 แถวต่อ visit พร้อมข้อมูลเคสพิเศษ (server.js นับรวมต่อวัน/เวร):
+  //   cpr   = มีบันทึก CPR (er_cpr)                         → นับเป็นเคส CPR ไม่นับใน 5 ระดับ
+  //   refer = มีใบส่งต่อ (referout) ที่ไม่ถูกยกเลิก          → นับทั้ง Refer และ 5 ระดับ
+  //   ems   = มาโดย First responder / BLS / ILS / ALS (er_nursing_detail.visit_type 3-6) → นับทั้ง EMS และ 5 ระดับ
+  //   ein / eout = เวลาเข้า - ออก ER ใช้คิด Observe (นอน >= 6 ชม.) → นับทั้ง Observe และ 5 ระดับ
   erByRooms: (roomCount) => `
-    SELECT t.vstdate, t.shift, t.etype, COUNT(DISTINCT t.vn) AS cnt
-    FROM (
-      SELECT o.vn AS vn,
-             o.vstdate AS vstdate,
-             ${SHIFT_CASE} AS shift,
-             e.er_emergency_type AS etype
-      FROM ovst o
-      LEFT JOIN er_regist e ON e.vn = o.vn
-      WHERE o.vstdate BETWEEN ? AND ?
-        AND o.main_dep IN (${Array(roomCount).fill('?').join(', ')})
-    ) t
-    GROUP BY t.vstdate, t.shift, t.etype`,
+    SELECT o.vn AS vn,
+           o.vstdate AS vstdate,
+           ${SHIFT_CASE} AS shift,
+           MAX(e.er_emergency_type) AS etype,
+           MAX(CASE WHEN EXISTS (SELECT 1 FROM er_cpr c WHERE c.vn = o.vn) THEN 1 ELSE 0 END) AS cpr,
+           MAX(CASE WHEN EXISTS (SELECT 1 FROM referout r WHERE r.vn = o.vn AND COALESCE(r.cancel_status, 'N') <> 'Y') THEN 1 ELSE 0 END) AS refer,
+           MAX(CASE WHEN EXISTS (SELECT 1 FROM er_nursing_detail n WHERE n.vn = o.vn AND n.visit_type IN ('3', '4', '5', '6')) THEN 1 ELSE 0 END) AS ems,
+           MAX(e.enter_er_time) AS ein,
+           MAX(COALESCE(e.leave_datetime, e.finish_time)) AS eout
+    FROM ovst o
+    LEFT JOIN er_regist e ON e.vn = o.vn
+    WHERE o.vstdate BETWEEN ? AND ?
+      AND o.main_dep IN (${Array(roomCount).fill('?').join(', ')})
+    GROUP BY o.vn, o.vstdate, o.vsttime`,
 
   // ER (ยังไม่กำหนดห้อง): นับผู้ป่วยที่ลงทะเบียน er_regist ตามวัน เวร และประเภทผู้ป่วย (1-5)
   er: `

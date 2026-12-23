@@ -5,6 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Productivity OPD</title>
   <link rel="stylesheet" href="style.css?v=16">
+  <style>
+    /* ตารางหน่วยโรคไต (ต่อจากจุดบริการสุดท้าย) */
+    tr.kid-row > td { padding: 10px 8px !important; background: #f0fdfa; }
+    .kid { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; }
+    .kid th, .kid td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: center; }
+    .kid th { background: #f8fafc; font-weight: 600; }
+    .kid .kname { text-align: left; font-weight: 600; white-space: nowrap; }
+    .kcombo { position: relative; display: inline-block; vertical-align: middle; }
+    .kid .kcombo input { width: 240px; text-align: left; padding: 4px 24px 4px 8px; font-weight: 600; background: #fff; }
+    .kcombo::after { content: '▾'; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: #64748b; pointer-events: none; }
+    .kcombo ul { display: none; position: absolute; left: 0; top: calc(100% + 2px); z-index: 50; width: 340px; max-height: 280px; overflow-y: auto;
+      margin: 0; padding: 4px 0; list-style: none; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.15); font-weight: 400; }
+    .kcombo.open ul { display: block; }
+    .kcombo li { padding: 6px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kcombo li.act { background: #ccfbf1; }
+    .kcombo li.sel { font-weight: 700; color: #0f766e; }
+    .kcombo li.none { color: #94a3b8; cursor: default; }
+    .kcombo mark { background: #fde68a; padding: 0; }
+    .kid .kmul td { color: #475569; }
+    .kid input { width: 64px; padding: 4px; text-align: center; margin: 0; }
+    .kid input.kw { width: 56px; background: #f8fafc; }
+    .kid .kres { font-weight: 700; }
+    .kid .ktype { background: #ecfeff; }
+    .kid .kstaff { background: #fef3c7; }
+    .kid .kcalc { background: #ede9fe; }
+  </style>
 </head>
 <body>
   <div class="topbar">
@@ -39,6 +65,7 @@
       <!-- รายปี -->
       <div class="field" data-mode="year" hidden><label for="yearFrom">ปีงบประมาณ</label><select id="yearFrom"></select></div>
       <div class="field" data-mode="year" hidden><label for="yearTo">ถึงปีงบประมาณ</label><select id="yearTo"></select></div>
+      <div class="field"><label for="roomSel">ห้องตรวจ</label><select id="roomSel" autocomplete="off" style="min-width:200px"><option value="">ทุกห้องที่คิด Productivity</option></select></div>
       <button class="btn" id="loadBtn">แสดงข้อมูล</button>
       <button class="btn" id="saveBtn">💾 บันทึกจำนวนเจ้าหน้าที่</button>
       <span class="saved-hint" id="savedHint"></span>
@@ -125,7 +152,7 @@
     </div>
   </div>
 
-  <script src="common.js?v=19"></script>
+  <script src="common.js?v=22"></script>
   <script src="export.js?v=16"></script>
   <script>
     document.body.insertAdjacentHTML('beforeend', formulaModalHtml('opd'));
@@ -208,6 +235,155 @@
       return (a * f.opdStandard * 100) / (b * f.hoursPerShift);
     }
     const staffB = (s) => n0(s.rn) + n0(s.pn) + n0(s.aid);
+    // ห้องที่เลือก ('' = ทุกห้องที่คิด Productivity) คืน [{ d, i }] โดย i = ตำแหน่งใน state.departments
+    // state.departments ไม่มีห้องที่ไม่คิด Productivity และห้องฉุกเฉินอยู่แล้ว (ตัดที่ server)
+    const shown = () => ($('roomSel').value === KID ? [] : state.departments.map((d, i) => ({ d, i })).filter(({ d }) => !$('roomSel').value || d.depcode === $('roomSel').value));
+    const roomName = () => { if ($('roomSel').value === KID) return kidTitle(); const d = state.departments.find((x) => x.depcode === $('roomSel').value); return d ? d.depname : ''; };
+    // ---------- หน่วยโรคไต: กรอกจำนวนเคส/เจ้าหน้าที่เอง คิดเป็นห้องหนึ่งของ OPD ----------
+    // NCHPPD = Σ(ตัวคูณ × จำนวนเคส)  NHPPD = Σ(ตัวคูณ × จำนวนเจ้าหน้าที่)  Productivity = NCHPPD × 100 / NHPPD
+    const KID = '__kidney';
+    const K_TYPES = [['extra', 'Extra'], ['hd', 'HD'], ['capd', 'CAPD'], ['kser', 'K Ser.'], ['etc', 'etc.']];
+    const K_STAFF = [['rn', 'RN'], ['pn', 'PN'], ['na', 'NA'], ['wc', 'WC']];
+    let allDeps = null; // รายชื่อห้องทั้งหมด (สำหรับเลือกห้องหน่วยโรคไต)
+    const kidShown = () => !$('roomSel').value || $('roomSel').value === KID;
+    const kidTitle = () => 'หน่วยโรคไต' + (state.kidney && state.kidney.name ? ` (${state.kidney.name})` : '');
+    function kidCalc() {
+      const k = state.staff[KID] || {}, w = state.kidney.weights;
+      const total = K_TYPES.reduce((a, [f]) => a + n0(k[f]), 0);
+      const nch = K_TYPES.reduce((a, [f]) => a + n0(k[f]) * n0(w[f]), 0);
+      const nhp = K_STAFF.reduce((a, [f]) => a + n0(k[f]) * n0(w[f]), 0);
+      return { k, total, nch, nhp, prod: nhp ? (nch * 100) / nhp : null };
+    }
+    function kidCaseValue(el) { // จำนวนเคส: จำนวนเต็ม
+      const v = el.value.replace(/[^0-9]/g, '').slice(0, 6);
+      if (el.value !== v) el.value = v;
+      return v === '' ? '' : parseInt(v, 10);
+    }
+    let kidDeps = []; // ห้องที่เลือกเป็นหน่วยโรคไตได้ (ใช้ค้นหาแบบ realtime)
+    function kidHtml() {
+      const k = state.staff[KID] || {}, w = state.kidney.weights, dep = state.kidney.depcode;
+      const cut = new Set([...(state.excludedRooms || []), ...(state.noProdRooms || [])].map((r) => r.depcode));
+      const deps = (allDeps || []).filter((d) => !cut.has(d.depcode) || d.depcode === dep);
+      if (dep && !deps.some((d) => d.depcode === dep)) deps.unshift({ depcode: dep, name: state.kidney.name });
+      kidDeps = [{ depcode: '', name: '— ไม่เลือกห้อง —' }, ...deps];
+      const inp = (cls, f, v, mode) => `<input class="${cls}" type="text" inputmode="${mode}" maxlength="8" autocomplete="off" data-f="${f}" value="${v ?? ''}" placeholder="0">`;
+      return `<table class="kid">
+        <tr>
+          <th class="kname" title="เลือกห้องตรวจใน HOSxP ที่เป็นหน่วยนี้ (ห้องนั้นจะใช้จำนวนที่กรอกในตารางนี้แทน)">
+            หน่วยโรคไต <span class="kcombo" id="kidCombo"><input id="kidSearch" type="text" autocomplete="off" placeholder="พิมพ์ค้นหาห้อง..."
+              value="${dep ? esc(`${state.kidney.name || dep} (${dep})`) : ''}"><ul id="kidList"></ul></span></th>
+          <th colspan="5" class="ktype">จำนวนผู้ป่วย</th>
+          <th rowspan="2">Total</th>
+          <th rowspan="2" class="kcalc">NCHPPD</th>
+          <th colspan="4" class="kstaff">ประเภท / จำนวนพยาบาล</th>
+          <th rowspan="2" class="kcalc">NHPPD</th>
+          <th rowspan="2" class="kcalc">Productivity</th>
+        </tr>
+        <tr>
+          <th class="kname">บริการพยาบาล</th>
+          ${K_TYPES.map(([, n]) => `<th class="ktype">${n}</th>`).join('')}
+          ${K_STAFF.map(([, n]) => `<th class="kstaff">${n}</th>`).join('')}
+        </tr>
+        <tr class="kmul">
+          <td class="kname">ตัวคูณ</td>
+          ${K_TYPES.map(([f]) => `<td>${inp('kw', f, w[f], 'decimal')}</td>`).join('')}
+          <td></td><td></td>
+          ${K_STAFF.map(([f]) => `<td>${inp('kw', f, w[f], 'decimal')}</td>`).join('')}
+          <td></td><td></td>
+        </tr>
+        <tr>
+          <td class="kname">จำนวน</td>
+          ${K_TYPES.map(([f]) => `<td>${inp('kc', f, k[f], 'numeric')}</td>`).join('')}
+          <td class="kres" id="kTotal"></td><td class="kres" id="kNch"></td>
+          ${K_STAFF.map(([f]) => `<td>${inp('ks', f, k[f], 'decimal')}</td>`).join('')}
+          <td class="kres" id="kNhp"></td><td id="kProd"></td>
+        </tr>
+      </table>`;
+    }
+    // ตัวคูณ: บันทึกอัตโนมัติ (ใช้ร่วมกันทุกเครื่อง)
+    let kwTimer = null;
+    function saveKidney(extra = {}) {
+      return api('/api/opd/kidney', { method: 'POST', body: { depcode: state.kidney.depcode, name: state.kidney.name, weights: state.kidney.weights, ...extra } });
+    }
+    function bindKidney() {
+      const box = document.querySelector('tr.kid-row');
+      if (!box) return;
+      box.querySelectorAll('input.kc, input.ks').forEach((el) => (el.oninput = () => {
+        const k = (state.staff[KID] = state.staff[KID] || {});
+        k[el.dataset.f] = el.classList.contains('kc') ? kidCaseValue(el) : staffValue(el);
+        $('savedHint').textContent = 'ยังไม่ได้บันทึก';
+        recalc();
+      }));
+      box.querySelectorAll('input.kw').forEach((el) => (el.oninput = () => {
+        const v = staffValue(el);
+        state.kidney.weights[el.dataset.f] = v === '' ? 0 : v;
+        recalc();
+        clearTimeout(kwTimer);
+        kwTimer = setTimeout(() => saveKidney().catch((e) => alert(e.message)), 800);
+      }));
+      bindKidCombo();
+    }
+    // ช่องเลือกห้อง: พิมพ์ค้นหาได้ทันที (ชื่อหรือรหัสห้อง) + รายการแบบ dropdown
+    function bindKidCombo() {
+      const box = $('kidCombo'), inp = $('kidSearch'), list = $('kidList');
+      const cur = state.kidney.depcode || '';
+      const label = () => (cur ? `${state.kidney.name || cur} (${cur})` : '');
+      let items = [], act = -1;
+      const hl = (t, q) => {
+        const i = q ? t.toLowerCase().indexOf(q) : -1;
+        return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length));
+      };
+      const draw = (q) => {
+        q = q.trim().toLowerCase();
+        items = kidDeps.filter((d) => !q || !d.depcode || `${d.name} ${d.depcode}`.toLowerCase().includes(q));
+        act = items.findIndex((d) => d.depcode === cur && q === '');
+        if (q && items.length > 1) act = 1;
+        list.innerHTML = items.length > 1 || !q
+          ? items.map((d, i) => `<li data-i="${i}" class="${i === act ? 'act' : ''} ${d.depcode === cur ? 'sel' : ''}">${d.depcode ? `${hl(d.name, q)} (${hl(d.depcode, q)})` : esc(d.name)}</li>`).join('')
+          : '<li class="none">ไม่พบห้องที่ค้นหา</li>';
+        const a = list.querySelector('li.act');
+        if (a) a.scrollIntoView({ block: 'nearest' });
+      };
+      const open = () => { box.classList.add('open'); draw(''); inp.select(); };
+      const close = () => { box.classList.remove('open'); inp.value = label(); };
+      const pick = async (d) => {
+        box.classList.remove('open');
+        if (!d || d.depcode === cur) return close();
+        inp.value = d.depcode ? `${d.name} (${d.depcode})` : '';
+        try {
+          await saveKidney({ depcode: d.depcode, name: d.depcode ? d.name : '' });
+          load(); // ห้องที่เลือกจะถูกตัดออกจากรายการจุดบริการ
+        } catch (err) { alert(err.message); close(); }
+      };
+      inp.onfocus = open;
+      inp.onclick = () => { if (!box.classList.contains('open')) open(); };
+      inp.oninput = () => { box.classList.add('open'); draw(inp.value); };
+      inp.onkeydown = (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!box.classList.contains('open')) return open();
+          act = Math.max(0, Math.min(items.length - 1, act + (e.key === 'ArrowDown' ? 1 : -1)));
+          list.querySelectorAll('li').forEach((li, i) => li.classList.toggle('act', i === act));
+          const a = list.querySelector('li.act');
+          if (a) a.scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter') { e.preventDefault(); if (box.classList.contains('open') && items[act]) pick(items[act]); }
+        else if (e.key === 'Escape') { close(); inp.blur(); }
+      };
+      inp.onblur = () => setTimeout(() => { if (box.classList.contains('open')) close(); }, 150);
+      list.onmousedown = (e) => { // mousedown: เลือกก่อน blur ปิดรายการ
+        const li = e.target.closest('li[data-i]');
+        e.preventDefault();
+        if (li) pick(items[+li.dataset.i]);
+      };
+    }
+    // รายชื่อห้องให้เลือก: เฉพาะห้องที่คิด Productivity และมีผู้ป่วยในช่วงที่เลือก (คงห้องเดิมไว้ถ้ายังมี)
+    function fillRooms() {
+      const sel = $('roomSel'), keep = sel.value;
+      sel.innerHTML = '<option value="">ทุกห้องที่คิด Productivity</option>' +
+        state.departments.map((d) => `<option value="${esc(d.depcode)}">${esc(d.depname)}</option>`).join('') +
+        `<option value="${KID}">${esc(kidTitle())}</option>`;
+      sel.value = keep === KID || state.departments.some((d) => d.depcode === keep) ? keep : '';
+    }
 
     let loadSeq = 0; // ใช้เฉพาะผลของการโหลดครั้งล่าสุด (กันผลช่วงเก่ามาทับ)
     async function load() {
@@ -220,6 +396,9 @@
         const r = await api(`/api/opd?from=${from}&to=${to}`);
         if (seq !== loadSeq) return;
         state = { ...r, sel };
+        if (!allDeps) allDeps = await api('/api/departments').catch(() => []);
+        if (seq !== loadSeq) return;
+        fillRooms();
         render();
       } catch (e) {
         if (seq !== loadSeq) return;
@@ -228,7 +407,7 @@
     }
 
     function render() {
-      $('title').textContent = `OPD ${state.sel.mode === 'day' ? 'วันที่ ' : ''}${rangeText()}`;
+      $('title').textContent = `OPD ${roomName() ? roomName() + ' ' : ''}${state.sel.mode === 'day' ? 'วันที่ ' : ''}${rangeText()}`;
       const ex = state.excludedRooms || [];
       $('excludeInfo').innerHTML = ex.length
         ? `ไม่รวมห้องฉุกเฉิน: ${ex.map((r) => `<span class="chip">${esc(`${r.name || '-'} (${r.depcode})`)}</span>`).join(' ')}`
@@ -241,10 +420,11 @@
         ? `<a href="#" id="noProdLink" class="saved-hint" style="text-decoration:underline">🚫 ไม่คิด Productivity ${fmtInt(np.length)} ห้อง (กดเพื่อดู)</a>`
         : '';
       if (np.length) $('noProdLink').onclick = (e) => { e.preventDefault(); $('noProdBtn').click(); };
-      if (!state.departments.length) {
+      const kidRow = kidShown() ? `<tr class="kid-row"><td colspan="7">${kidHtml()}</td></tr>` : '';
+      if (!state.departments.length && !kidRow) {
         $('tbody').innerHTML = '<tr><td colspan="7" class="loading">ไม่พบข้อมูลผู้ป่วยในช่วงวันที่เลือก</td></tr>';
       } else {
-        $('tbody').innerHTML = state.departments.map((d, i) => {
+        $('tbody').innerHTML = shown().map(({ d, i }) => {
           const s = state.staff[d.depcode] || {};
           return `<tr data-i="${i}">
             <td class="name">${esc(d.depname)}</td>
@@ -252,8 +432,9 @@
             ${STAFF_KEYS.map((k) => `<td><input class="num" type="text" inputmode="decimal" maxlength="8" autocomplete="off" data-k="${k}" value="${s[k] ?? ''}" placeholder="0"></td>`).join('')}
             <td class="prod-cell"></td>
           </tr>`;
-        }).join('') + '<tr class="total" id="totalRow"></tr>';
-        $('tbody').querySelectorAll('input').forEach((inp) => (inp.oninput = onInput));
+        }).join('') + kidRow + '<tr class="total" id="totalRow"></tr>';
+        $('tbody').querySelectorAll('tr[data-i] input').forEach((inp) => (inp.oninput = onInput));
+        bindKidney();
       }
       recalc();
     }
@@ -270,34 +451,55 @@
     function recalc() {
       const f = state.formula;
       const tot = { total: 0, rn: 0, pn: 0, aid: 0, gen: 0 };
-      state.departments.forEach((d, i) => {
+      shown().forEach(({ d, i }) => {
         const s = state.staff[d.depcode] || {};
         tot.total += d.total;
         STAFF_KEYS.forEach((k) => (tot[k] += n0(s[k])));
         const cell = document.querySelector(`tr[data-i="${i}"] .prod-cell`);
         if (cell) cell.innerHTML = prodBadge(calc(d.total, staffB(s), f), true);
       });
-      const B = staffB(tot);
-      const P = calc(tot.total, B, f);
+      // รวมหน่วยโรคไตเป็นห้องหนึ่ง: ชม.ความต้องการ = A×มาตรฐาน + NCHPPD, ชม.ที่จัดให้ = B×ชม. + NHPPD
+      const reg = { total: tot.total, B: staffB(tot) };
+      const kc = kidShown() ? kidCalc() : null;
+      if (kc) {
+        tot.total += kc.total; tot.rn += n0(kc.k.rn); tot.pn += n0(kc.k.pn); tot.aid += n0(kc.k.na); tot.gen += n0(kc.k.wc);
+        $('kTotal').textContent = fmtInt(kc.total);
+        $('kNch').textContent = fmt(kc.nch);
+        $('kNhp').textContent = fmt(kc.nhp);
+        $('kProd').innerHTML = prodBadge(kc.prod, true);
+      }
+      const regNeed = reg.total * f.opdStandard, regGiven = reg.B * f.hoursPerShift;
+      const need = regNeed + (kc ? kc.nch : 0);
+      const given = regGiven + (kc ? kc.nhp : 0);
+      const P = given ? (need * 100) / given : null;
       const tr = $('totalRow');
       if (tr) {
         tr.innerHTML = `<td class="name">ผลรวมทั้งหมด</td><td>${fmtInt(tot.total)}</td>
           ${STAFF_KEYS.map((k) => `<td>${fmtInt(tot[k])}</td>`).join('')}
           <td>${prodBadge(P, true)}</td>`;
       }
-      const need = tot.total * f.opdStandard;
-      const given = B * f.hoursPerShift;
+      const small = (t) => ` <small style="font-size:13px;font-weight:400">${t}</small>`;
+      const regLabel = roomName() && !kc ? `ยอดผู้ป่วย ${esc(roomName())} (A)` : 'ยอดผู้ป่วยนอกรวมทุกจุดบริการ (A)';
       $('summary').innerHTML = [
-        ['ยอดผู้ป่วยนอกรวมทุกจุดบริการ (A)', fmtInt(tot.total)],
-        ['ค่ามาตรฐาน OPD', f.opdStandard],
-        ['ชม. ความต้องการพยาบาล (A × ' + f.opdStandard + ')', fmt(need)],
-        ['จำนวนเจ้าหน้าที่ RN+PN+AID (B)', `${fmtInt(B)} <small style="font-size:13px;font-weight:400">(RN ${fmtInt(tot.rn)} / PN ${fmtInt(tot.pn)} / AID ${fmtInt(tot.aid)})</small>`],
-        ['ชม. การพยาบาลที่จัดให้ (B × ' + f.hoursPerShift + ')', fmt(given)],
-        ['Productivity (90-110)', prodBadge(P, true)],
+        ...(reg.total || !kc ? [
+          [regLabel, fmtInt(reg.total)],
+          ['ชม. ความต้องการพยาบาล (A × ' + f.opdStandard + ')', fmt(regNeed)],
+          ['จำนวนเจ้าหน้าที่ RN+PN+AID (B)', fmtInt(reg.B) + small(`× ${f.hoursPerShift} = ${fmt(regGiven)} ชม.`)],
+        ] : []),
+        ...(kc ? [
+          [`${esc(kidTitle())} ยอดผู้ป่วย`, fmtInt(kc.total)],
+          ['หน่วยโรคไต NCHPPD (ชม.ความต้องการ)', fmt(kc.nch)],
+          ['หน่วยโรคไต NHPPD (ชม.ที่จัดให้)', fmt(kc.nhp)],
+          ['รวมยอดผู้ป่วยทั้งหมด', fmtInt(tot.total)],
+        ] : []),
+        ['รวม ชม. ความต้องการพยาบาล', fmt(need)],
+        ['รวม ชม. การพยาบาลที่จัดให้', fmt(given)],
+        ['Productivity OPD ทั้งหมด (90-110)', prodBadge(P, true)],
       ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
       $('formulaNote').textContent =
         `สูตร: Productivity = (A × ${f.opdStandard}) × 100 / (B × ${f.hoursPerShift})  ` +
         `โดย A = ยอดผู้ป่วยรวมทุกจุดบริการ, B = จำนวน RN + PN + AID` +
+        (kc ? `  |  หน่วยโรคไต: Productivity = NCHPPD × 100 / NHPPD, รวมทั้งหมด = (A×${f.opdStandard} + NCHPPD) × 100 / (B×${f.hoursPerShift} + NHPPD)` : '') +
         { day: state.from !== state.to ? ' (กรณีเลือกหลายวัน ให้กรอกจำนวนเจ้าหน้าที่รวมทุกวันในช่วงนั้น)' : '',
           month: ' (รายเดือน: กรอกจำนวนเจ้าหน้าที่รวมทั้งช่วงเดือนที่เลือก)',
           year: ' (รายปี: กรอกจำนวนเจ้าหน้าที่รวมทั้งช่วงปีงบประมาณที่เลือก)' }[state.sel.mode];
@@ -317,7 +519,7 @@
       if (!state) return false;
       const f = state.formula;
       const tot = { total: 0, rn: 0, pn: 0, aid: 0, gen: 0 };
-      const body = state.departments.map((d) => {
+      const body = shown().map(({ d }) => {
         const s = state.staff[d.depcode] || {};
         tot.total += d.total;
         STAFF_KEYS.forEach((k) => (tot[k] += n0(s[k])));
@@ -328,10 +530,23 @@
           <td>${pscore(calc(d.total, staffB(s), f))}</td>
         </tr>`;
       }).join('');
-      const B = staffB(tot);
-      const need = tot.total * f.opdStandard;
-      const given = B * f.hoursPerShift;
-      const P = calc(tot.total, B, f);
+      // หน่วยโรคไต: แถวหนึ่งต่อจากจุดบริการสุดท้าย (PN → PN/TN, NA → AID, WC → ทั่วไป)
+      const reg = { total: tot.total, B: staffB(tot) };
+      const kc = kidShown() ? kidCalc() : null;
+      const kidBody = kc ? `<tr>
+          <td class="l">${esc(kidTitle())}</td><td>${fmtInt(kc.total)}</td>
+          <td>${n0(kc.k.rn)}</td><td>${n0(kc.k.pn)}</td><td>${n0(kc.k.na)}</td><td>${n0(kc.k.wc)}</td>
+          <td>${pscore(kc.prod)}</td>
+        </tr>` : '';
+      if (kc) { tot.total += kc.total; tot.rn += n0(kc.k.rn); tot.pn += n0(kc.k.pn); tot.aid += n0(kc.k.na); tot.gen += n0(kc.k.wc); }
+      const B = reg.B;
+      const need = reg.total * f.opdStandard + (kc ? kc.nch : 0);
+      const given = B * f.hoursPerShift + (kc ? kc.nhp : 0);
+      const P = given ? (need * 100) / given : null;
+      const kw = state.kidney.weights;
+      const kidNote = kc ? `<div class="pnote">${esc(kidTitle())}: NCHPPD = ${K_TYPES.map(([f2, n]) => `${n} ${n0(kc.k[f2])}×${n0(kw[f2])}`).join(' + ')} = ${fmt(kc.nch)}
+          &nbsp; NHPPD = ${K_STAFF.map(([f2, n]) => `${n} ${n0(kc.k[f2])}×${n0(kw[f2])}`).join(' + ')} = ${fmt(kc.nhp)}
+          &nbsp; Productivity = NCHPPD × 100 / NHPPD = ${kc.prod == null ? '-' : fmt(kc.prod)}</div>` : '';
       const blanks = '<td></td>'.repeat(5);
       const sumRow = (label, value, cls = '') =>
         `<tr class="${cls}"><td class="l b">${label}</td><td class="b">${value}</td>${blanks}</tr>`;
@@ -345,7 +560,7 @@
             <tr>
               <th class="big">${MODE_HEAD[state.sel.mode]}</th>
               <th>${dateText}</th>
-              <th colspan="4" class="big">OPD</th>
+              <th colspan="4" class="big">OPD${roomName() ? ' ' + esc(roomName()) : ''}</th>
               <th rowspan="3" class="big">Productivity<br>รายแผนก</th>
             </tr>
             <tr>
@@ -356,20 +571,22 @@
             <tr><th>RN</th><th>PN/TN</th><th>AID</th><th>ทั่วไป</th></tr>
           </thead>
           <tbody>
-            ${body}
+            ${body}${kidBody}
             <tr class="b">
               <td class="l">ผลรวมทั้งหมด</td><td>${fmtInt(tot.total)}</td>
               ${STAFF_KEYS.map((k) => `<td>${fmtInt(tot[k])}</td>`).join('')}
               <td>${pscore(P)}</td>
             </tr>
-            ${sumRow('ยอดผู้ป่วยนอก รวมทุกจุดบริการ', fmtInt(tot.total))}
+            ${sumRow(roomName() && !kc ? `ยอดผู้ป่วย ${esc(roomName())}` : kc ? 'ยอดผู้ป่วยนอก รวมทุกจุดบริการ (รวมหน่วยโรคไต)' : 'ยอดผู้ป่วยนอก รวมทุกจุดบริการ', fmtInt(tot.total))}
             ${sumRow('ค่ามาตรฐาน OPD', f.opdStandard)}
-            ${sumRow('ชม. ความต้องการพยาบาล', fmt(need))}
-            ${sumRow('จำนวนเจ้าหน้าที่ (RN+PN+AID)', fmtInt(B))}
+            ${kc ? sumRow('NCHPPD หน่วยโรคไต', fmt(kc.nch), '') : ''}
+            ${sumRow(kc ? 'ชม. ความต้องการพยาบาล (A × ' + f.opdStandard + ' + NCHPPD)' : 'ชม. ความต้องการพยาบาล', fmt(need))}
+            ${sumRow(kc ? 'จำนวนเจ้าหน้าที่ (RN+PN+AID) จุดบริการ' : 'จำนวนเจ้าหน้าที่ (RN+PN+AID)', fmtInt(B))}
             <tr><td class="r">RN</td><td>${fmtInt(tot.rn)}</td>${blanks}</tr>
             <tr><td class="r">PN/TN</td><td>${fmtInt(tot.pn)}</td>${blanks}</tr>
             <tr><td class="r">AID</td><td>${fmtInt(tot.aid)}</td>${blanks}</tr>
-            ${sumRow('ชม. การพยาบาลที่จัดให้', fmt(given))}
+            ${kc ? sumRow('NHPPD หน่วยโรคไต', fmt(kc.nhp)) : ''}
+            ${sumRow(kc ? 'ชม. การพยาบาลที่จัดให้ (B × ' + f.hoursPerShift + ' + NHPPD)' : 'ชม. การพยาบาลที่จัดให้', fmt(given))}
             <tr>
               <td class="l b">Productivity (90-110)</td>
               <td class="b">${grade(P) ? `<span class="pv ${grade(P)[0]}">${fmt(P)}</span>` : '-'}</td>
@@ -379,6 +596,7 @@
         </table>
         <div class="pnote">สูตร: Productivity = (A × ${f.opdStandard}) × 100 / (B × ${f.hoursPerShift})
           &nbsp; A = ยอดผู้ป่วยรวมทุกจุดบริการ (นับทุกจุดที่บันทึก ห้องละ 1 ครั้งต่อ visit), B = จำนวน RN + PN + AID</div>
+        ${kidNote}
         ${state.mainOnly ? `<div class="pnote">หมายเหตุ: ${fmtInt(state.mainOnly)} visit ไม่มีข้อมูลจุดที่บันทึก นับจากห้องที่ส่ง (1 ห้องต่อ visit)</div>` : ''}
         <div class="pnote">เกณฑ์: <span class="pg low">&lt; 90 ต่ำกว่าเกณฑ์</span>
           <span class="pg ok">90-110 เหมาะสม</span>
@@ -390,7 +608,8 @@
     setupExcelButton($('excelBtn'), buildReport, 'OPD', () => {
       const { mode, from, to } = state.sel;
       const pre = { day: '', month: 'รายเดือน_', year: 'ปีงบ_' }[mode];
-      return `Productivity_OPD_${pre}${from === to ? beDate(from) : `${beDate(from)}_ถึง_${beDate(to)}`}.xlsx`;
+      const room = roomName() ? roomName().replace(/[\/:*?"<>|]/g, '') + '_' : '';
+      return `Productivity_OPD_${room}${pre}${from === to ? beDate(from) : `${beDate(from)}_ถึง_${beDate(to)}`}.xlsx`;
     });
 
     $('saveBtn').onclick = async () => {
@@ -518,6 +737,7 @@
     };
 
     $('loadBtn').onclick = load;
+    $('roomSel').onchange = () => { if (state) render(); };
     $('mode').onchange = () => { showModeFields(); load(); };
     ['dayFrom', 'dayTo', 'yearFrom', 'yearTo'].forEach((id) => ($(id).onchange = load));
     // ให้ช่องที่แสดงตรงกับ "ดูข้อมูลแบบ" ตั้งแต่เปิดหน้า (กันเบราว์เซอร์จำค่าเดิมไว้ตอนรีเฟรช)

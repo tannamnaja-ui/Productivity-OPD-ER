@@ -77,6 +77,7 @@ function setupFormulaModal(onSaved) {
     f('fOpd').value = fm.opdStandard;
     f('fHours').value = fm.hoursPerShift;
     fm.erWeights.forEach((w, i) => (f('fW' + (i + 1)).value = w));
+    if (f('fCcpr')) ['cpr', 'refer', 'observe', 'ems'].forEach((k) => (f('fC' + k).value = (fm.erCaseWeights || {})[k] ?? 0));
     f('fBase').value = fm.erStaffBase;
     modal.classList.add('show');
   };
@@ -89,6 +90,7 @@ function setupFormulaModal(onSaved) {
         hoursPerShift: f('fHours').value,
         erWeights: [1, 2, 3, 4, 5].map((i) => f('fW' + i).value),
         erStaffBase: f('fBase').value,
+        ...(f('fCcpr') ? { erCaseWeights: Object.fromEntries(['cpr', 'refer', 'observe', 'ems'].map((k) => [k, f('fC' + k).value])) } : {}),
       },
     });
     modal.classList.remove('show');
@@ -115,6 +117,13 @@ const formulaModalHtml = (scope) => `
       <div><small>3 Urgent</small><input id="fW3" type="number" step="0.01"></div>
       <div><small>4 Semi</small><input id="fW4" type="number" step="0.01"></div>
       <div><small>5 Non</small><input id="fW5" type="number" step="0.01"></div>
+    </div>
+    <label>ค่าน้ำหนักเคสพิเศษ ER (ชม./ราย) <small style="font-weight:400">ค่าเริ่มต้น 0</small></label>
+    <div class="row">
+      <div><small>CPR</small><input id="fCcpr" type="number" step="0.01" min="0"></div>
+      <div><small>Refer</small><input id="fCrefer" type="number" step="0.01" min="0"></div>
+      <div><small>Observe</small><input id="fCobserve" type="number" step="0.01" min="0"></div>
+      <div><small>EMS</small><input id="fCems" type="number" step="0.01" min="0"></div>
     </div>
     <label>จำนวนเจ้าหน้าที่ (B) ของ ER คิดจาก</label>
     <select id="fBase">

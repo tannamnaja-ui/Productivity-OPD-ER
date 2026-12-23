@@ -19,6 +19,7 @@ const DEFAULT_FORMULA = {
   hoursPerShift: 7, // ชั่วโมงทำงานต่อคนต่อเวร
   erWeights: [4.18, 4, 1.14, 0.78, 0.78], // ประเภท 1-5
   erStaffBase: 'staff', // B ของ ER: 'staff' | 'rn' | 'rn+staff'
+  erCaseWeights: { cpr: 0, refer: 0, observe: 0, ems: 0 }, // ค่าน้ำหนักเคสพิเศษ ER (รอตกลง: ตั้งเป็น 0 ไว้ก่อน)
 };
 
 function readJson(file, def) {
@@ -36,14 +37,20 @@ const getConfig = () => readJson(CONFIG_FILE, {});
 // ค่าที่ตั้งไว้และ Log เก็บในฐานข้อมูล ใช้ร่วมกันทุกเครื่อง (ดู shared-store.js)
 const shared = require('./shared-store')({ db, getConfig, storeFile: STORE_FILE, logFile: LOG_FILE });
 const saveStore = (s) => shared.save(s);
+const KIDNEY_WEIGHTS = { extra: 4, hd: 3, capd: 1.4, kser: 0.5, etc: 0.35, rn: 7, pn: 3.5, na: 0, wc: 0 };
+const KIDNEY_FIELD = { extra: 'Extra', hd: 'HD', capd: 'CAPD', kser: 'K Ser.', etc: 'etc.', rn: 'RN', pn: 'PN', na: 'NA', wc: 'WC' };
 function getStore() {
   const s = shared.get();
   s.formula = { ...DEFAULT_FORMULA, ...(s.formula || {}) };
+  s.formula.erCaseWeights = { ...DEFAULT_FORMULA.erCaseWeights, ...(s.formula.erCaseWeights || {}) };
   s.staff = s.staff || {};
   s.staff.opd = s.staff.opd || {};
   s.staff.er = s.staff.er || {};
   s.erRooms = Array.isArray(s.erRooms) ? s.erRooms : []; // [{depcode, name}] ห้องฉุกเฉิน
   s.opdNoProdRooms = Array.isArray(s.opdNoProdRooms) ? s.opdNoProdRooms : []; // [{depcode, name}] ห้องที่ไม่คิด Productivity (OPD)
+  // หน่วยโรคไต (OPD): ห้องที่เลือก + ตัวคูณ — จำนวนเคส/เจ้าหน้าที่กรอกเองต่อช่วงวัน เก็บใน staff.opd[key].__kidney
+  const k = s.opdKidney || {};
+  s.opdKidney = { depcode: typeof k.depcode === 'string' ? k.depcode : '', name: String(k.name || ''), weights: { ...KIDNEY_WEIGHTS, ...(k.weights || {}) } };
   return s;
 }
 
@@ -87,9 +94,12 @@ const ACTION_NAME = {
   er_staff_clear: 'เคลียร์จำนวนเจ้าหน้าที่ ER',
   er_rooms_save: 'ตั้งค่าห้องฉุกเฉิน',
   opd_noprod_save: 'ตั้งค่าห้องที่ไม่คิด Productivity OPD',
+  opd_kidney_save: 'ตั้งค่าหน่วยโรคไต OPD',
 };
 const OPD_FIELD = { rn: 'RN', pn: 'PN/TN', aid: 'AID', gen: 'ทั่วไป' };
-const ER_FIELD = { rn: 'RN/Paramedic', emt: 'EMT', staff: 'Staff', cpr: 'เคส CPR', refer: 'เคส Refer' };
+const KIDNEY_KEY = '__kidney'; // staff.opd[key].__kidney = { extra, hd, capd, kser, etc, rn, pn, na, wc }
+const noKidney = (o) => { const c = { ...(o || {}) }; delete c[KIDNEY_KEY]; return c; };
+const ER_FIELD = { rn: 'RN/Paramedic', emt: 'EMT', staff: 'Staff' };
 const ER_SHIFT = { 3: 'ดึก', 1: 'เช้า', 2: 'บ่าย' };
 const v2s = (v) => (v === '' || v == null ? '-' : String(v));
 
@@ -206,12 +216,13 @@ app.post('/api/formula', auth, (req, res) => {
     hoursPerShift: num(b.hoursPerShift, s.formula.hoursPerShift),
     erWeights: [0, 1, 2, 3, 4].map((i) => num((b.erWeights || [])[i], s.formula.erWeights[i])),
     erStaffBase: ['staff', 'rn', 'rn+staff'].includes(b.erStaffBase) ? b.erStaffBase : s.formula.erStaffBase,
+    erCaseWeights: Object.fromEntries(Object.keys(DEFAULT_FORMULA.erCaseWeights).map((k) => [k, Math.max(0, Math.round(num((b.erCaseWeights || {})[k], s.formula.erCaseWeights[k]) * 100) / 100)])),
   };
   saveStore(s);
-  const FN = { opdStandard: 'ค่ามาตรฐาน OPD', hoursPerShift: 'ชั่วโมงทำงานต่อคน', erWeights: 'ค่าน้ำหนัก ER', erStaffBase: 'B ของ ER' };
+  const FN = { opdStandard: 'ค่ามาตรฐาน OPD', hoursPerShift: 'ชั่วโมงทำงานต่อคน', erWeights: 'ค่าน้ำหนัก ER', erStaffBase: 'B ของ ER', erCaseWeights: 'ค่าน้ำหนักเคสพิเศษ ER (CPR/Refer/Observe/EMS)' };
   const changes = Object.keys(FN)
     .filter((k) => JSON.stringify(oldF[k]) !== JSON.stringify(s.formula[k]))
-    .map((k) => ({ item: 'สูตร', field: FN[k], from: String(oldF[k]), to: String(s.formula[k]) }));
+    .map((k) => ({ item: 'สูตร', field: FN[k], from: typeof oldF[k] === 'object' && !Array.isArray(oldF[k]) ? JSON.stringify(oldF[k]) : String(oldF[k]), to: typeof s.formula[k] === 'object' && !Array.isArray(s.formula[k]) ? JSON.stringify(s.formula[k]) : String(s.formula[k]) }));
   if (changes.length) audit(req, 'formula_save', '', changes);
   res.json(s.formula);
 });
@@ -231,7 +242,9 @@ app.get('/api/opd', auth, async (req, res) => {
     const rows = await db.query(getConfig(), Q.opd, [from, to, from, to]);
     const s = getStore();
     // ตัดห้องฉุกเฉิน (ที่ตั้งค่าในหน้า ER) และห้องที่ไม่คิด Productivity ออกจาก OPD
+    // ห้องที่เลือกเป็นหน่วยโรคไต ก็ตัดออกด้วย (ใช้จำนวนที่กรอกในตารางหน่วยโรคไตแทน)
     const cutCodes = new Set([...s.erRooms, ...s.opdNoProdRooms].map((r) => r.depcode));
+    if (s.opdKidney.depcode) cutCodes.add(s.opdKidney.depcode);
     const map = {};
     let mainOnly = 0; // visit ที่ไม่มีข้อมูลจุดที่บันทึก นับจาก main_dep แทน
     for (const r of rows) {
@@ -250,6 +263,7 @@ app.get('/api/opd', auth, async (req, res) => {
       formula: s.formula,
       excludedRooms: s.erRooms,
       noProdRooms: s.opdNoProdRooms,
+      kidney: s.opdKidney,
       mainOnly,
     });
   } catch (e) {
@@ -266,7 +280,8 @@ app.post('/api/opd/staff', auth, (req, res) => {
   const old = s.staff.opd[key] || {};
   s.staff.opd[key] = staff || {};
   saveStore(s);
-  const changes = diffStaff(old, s.staff.opd[key], OPD_FIELD, (k) => names[k] || k || '(ไม่ระบุห้อง)');
+  const changes = diffStaff(noKidney(old), noKidney(s.staff.opd[key]), OPD_FIELD, (k) => names[k] || k || '(ไม่ระบุห้อง)')
+    .concat(diffStaff({ k: old[KIDNEY_KEY] }, { k: s.staff.opd[key][KIDNEY_KEY] }, KIDNEY_FIELD, () => 'หน่วยโรคไต'));
   if (changes.length) audit(req, 'opd_staff_save', opdKeyText(key), changes);
   res.json({ ok: true, changed: changes.length });
 });
@@ -279,7 +294,8 @@ app.post('/api/opd/staff/clear', auth, (req, res) => {
   const old = s.staff.opd[key] || {};
   delete s.staff.opd[key];
   saveStore(s);
-  const changes = diffStaff(old, {}, OPD_FIELD, (k) => names[k] || k || '(ไม่ระบุห้อง)');
+  const changes = diffStaff(noKidney(old), {}, OPD_FIELD, (k) => names[k] || k || '(ไม่ระบุห้อง)')
+    .concat(diffStaff({ k: old[KIDNEY_KEY] }, {}, KIDNEY_FIELD, () => 'หน่วยโรคไต'));
   audit(req, 'opd_staff_clear', opdKeyText(key), changes);
   res.json({ ok: true });
 });
@@ -309,6 +325,28 @@ app.post('/api/opd/noprod', auth, (req, res) => {
   ];
   if (changes.length) audit(req, 'opd_noprod_save', '', changes);
   res.json(rooms);
+});
+
+// ---------- หน่วยโรคไต (OPD): ห้องที่เลือก + ตัวคูณ ----------
+app.post('/api/opd/kidney', auth, (req, res) => {
+  const b = req.body || {};
+  const s = getStore();
+  const old = s.opdKidney;
+  const weights = {};
+  for (const f of Object.keys(KIDNEY_WEIGHTS)) {
+    const v = b.weights ? Number(b.weights[f]) : NaN;
+    weights[f] = isFinite(v) && v >= 0 ? Math.round(v * 100) / 100 : old.weights[f];
+  }
+  const depcode = typeof b.depcode === 'string' ? b.depcode : old.depcode;
+  s.opdKidney = { depcode, name: depcode ? String(b.name || '') : '', weights };
+  saveStore(s);
+  const changes = [];
+  if (old.depcode !== depcode) changes.push({ item: 'หน่วยโรคไต', field: 'ห้อง', from: old.depcode ? `${old.name} (${old.depcode})` : '-', to: depcode ? `${s.opdKidney.name} (${depcode})` : '-' });
+  for (const f of Object.keys(KIDNEY_WEIGHTS)) {
+    if (old.weights[f] !== weights[f]) changes.push({ item: 'หน่วยโรคไต', field: 'ตัวคูณ ' + KIDNEY_FIELD[f], from: String(old.weights[f]), to: String(weights[f]) });
+  }
+  if (changes.length) audit(req, 'opd_kidney_save', '', changes);
+  res.json(s.opdKidney);
 });
 
 // ---------- ER ----------
@@ -366,7 +404,7 @@ app.get('/api/er', auth, async (req, res) => {
       key: p.key,
       from: p.from,
       to: p.to,
-      shifts: [3, 1, 2].map((sh) => ({ shift: sh, total: 0, types: [0, 0, 0, 0, 0] })),
+      shifts: [3, 1, 2].map((sh) => ({ shift: sh, total: 0, types: [0, 0, 0, 0, 0], cases: { cpr: 0, refer: 0, observe: 0, ems: 0 } })),
       staff: s.staff.er[p.key] || {},
     }));
     for (const r of rows) {
@@ -374,10 +412,18 @@ app.get('/api/er', auth, async (req, res) => {
       const p = result.find((x, i) => d >= periods[i].from && d <= periods[i].to);
       if (!p) continue;
       const sh = p.shifts.find((x) => x.shift === Number(r.shift));
-      const n = Number(r.cnt) || 0;
-      sh.total += n;
-      const t = parseInt(r.etype, 10);
-      if (t >= 1 && t <= 5) sh.types[t - 1] += n;
+      sh.total += 1;
+      const cpr = Number(r.cpr) === 1;
+      const ms = (v) => (v == null ? NaN : v instanceof Date ? v.getTime() : new Date(String(v).replace(' ', 'T')).getTime());
+      const stay = ms(r.eout) - ms(r.ein);
+      if (cpr) sh.cases.cpr += 1; // CPR: นับเป็นเคส CPR อย่างเดียว ไม่นับใน 5 ระดับ
+      else {
+        const t = parseInt(r.etype, 10);
+        if (t >= 1 && t <= 5) sh.types[t - 1] += 1;
+      }
+      if (Number(r.refer) === 1) sh.cases.refer += 1; // นับทั้ง Refer และ 5 ระดับ
+      if (Number(r.ems) === 1) sh.cases.ems += 1; // นับทั้ง EMS และ 5 ระดับ
+      if (stay >= 6 * 3600 * 1000) sh.cases.observe += 1; // นอน >= 6 ชม. นับทั้ง Observe และ 5 ระดับ
     }
     res.json({ mode, from: from0, to: to0, periods: result, formula: s.formula, rooms: s.erRooms });
   } catch (e) {
